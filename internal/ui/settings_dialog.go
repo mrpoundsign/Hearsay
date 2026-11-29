@@ -21,6 +21,8 @@ import (
 	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
 
+var resolveModelDir = tts.DefaultModelDir
+
 var coalesceOptions = []string{
 	"Off (Always speak username)",
 	"10 seconds",
@@ -150,6 +152,10 @@ func availableVoiceOptions(cfg *config.Config, eng tts.Engine) ([]string, map[st
 }
 
 func (mw *MainWindow) showSettingsDialog() {
+	_ = mw.showSettingsDialogOnTab(0)
+}
+
+func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	cfg := mw.Session.ConfigSnapshot()
 
 	// 1. Identity & Mentions
@@ -177,7 +183,7 @@ func (mw *MainWindow) showSettingsDialog() {
 		dlgDeviceSel.Refresh()
 	})
 
-	modelDir := tts.DefaultModelDir()
+	modelDir := resolveModelDir()
 	enabledSet := make(map[string]bool)
 	for _, m := range cfg.Audio.EffectiveEnabledModels() {
 		enabledSet[m] = true
@@ -866,8 +872,12 @@ func (mw *MainWindow) showSettingsDialog() {
 			}()
 		}
 	}, mw.Window)
+	if tabIndex >= 0 && tabIndex < len(tabs.Items) {
+		tabs.SelectIndex(tabIndex)
+	}
 	d.Resize(fyne.NewSize(720, 560))
 	d.Show()
+	return tabs
 }
 
 func parseCSVList(raw string) []string {

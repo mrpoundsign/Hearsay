@@ -9,6 +9,7 @@ set -euo pipefail
 #   ./build.sh mac         # Build macOS GUI executable into build/bin/hearsay
 #   ./build.sh lint        # Run go fix --diff and golangci-lint-v2
 #   ./build.sh test        # Run unit tests with race detector
+#   ./build.sh screenshots # Generate headless documentation screenshots into docs/screenshots/
 #   ./build.sh package     # Package zip/tar.gz distributions into dist/
 #   ./build.sh package-mac # Package macOS distribution into dist/
 #   ./build.sh clean       # Clean build and dist outputs
@@ -134,6 +135,13 @@ run_test() {
     echo "==> Running multi-count race stress tests (-count=5) on concurrent listener package..."
     go test -race -timeout 180s -count=5 ./internal/listener/...
     echo "✓ All unit and race tests passed!"
+}
+
+run_screenshots() {
+    echo "==> Generating headless documentation screenshots..."
+    mkdir -p "$ROOT_DIR/docs/screenshots"
+    go test -tags docshots -count=1 -run '^TestGenerateDocShots$' ./internal/ui
+    echo "✓ Documentation screenshots generated in $ROOT_DIR/docs/screenshots!"
 }
 
 generate_winres_syso() {
@@ -508,6 +516,9 @@ case "$TARGET" in
     test)
         run_test
         ;;
+    screenshots)
+        run_screenshots
+        ;;
     package)
         package_dist
         ;;
@@ -522,7 +533,7 @@ case "$TARGET" in
         ;;
     *)
         echo "Unknown target: $TARGET"
-        echo "Valid targets: all, win, linux, mac, lint, test, package, package-mac, fetch-dlls, clean"
+        echo "Valid targets: all, win, linux, mac, lint, test, screenshots, package, package-mac, fetch-dlls, clean"
         exit 1
         ;;
 esac

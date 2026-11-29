@@ -4,6 +4,18 @@
 
 Built on the [`TownCrier/pkg`](https://github.com/mrpoundsign/TownCrier) neural TTS and platform connector SDK, Hearsay is built for **hands-free stream listening**, **multi-POV co-stream mixing**, **single-monitor gaming**, and **accessibility**.
 
+![Hearsay Radio Deck — Multi-Stream Mixer and Unified Live Log](docs/screenshots/main-deck.png)
+
+---
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| **Compact Mini Player (`480×320`)**<br>![Hearsay Mini Player](docs/screenshots/mini-player.png) | **High-Contrast Mode & `125%` Text Scale**<br>![Hearsay High-Contrast Mode](docs/screenshots/high-contrast.png) |
+| **Shared Neural Voice Packs**<br>![Hearsay Voices & Voice Packs Settings](docs/screenshots/settings-voices.png) | **Permitted Chatter Voices Pool**<br>![Hearsay Permitted Chatter Voices](docs/screenshots/permitted-voices.png) |
+| **Coalescence & Crowd Control**<br>![Hearsay Crowd Control Settings](docs/screenshots/settings-crowd-control.png) | **Multi-Platform Saved Streamers**<br>![Hearsay Saved Streamer Dialog](docs/screenshots/saved-streamer-dialog.png) |
+
 ---
 
 ## Key Features
@@ -33,6 +45,7 @@ Built on the [`TownCrier/pkg`](https://github.com/mrpoundsign/TownCrier) neural 
 ```bash
 ./build.sh lint
 ./build.sh test
+./build.sh screenshots
 ./build.sh win
 ```
 

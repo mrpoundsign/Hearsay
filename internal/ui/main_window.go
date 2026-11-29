@@ -71,6 +71,7 @@ type MainWindow struct {
 	mixerCardsBox     *fyne.Container
 	savedStreamersBox *fyne.Container
 	lineupsBox        *fyne.Container
+	libraryTabs       *container.AppTabs
 
 	// Right Pane: Transport & Unified Live Log
 	deviceSel        *widget.Select
@@ -295,22 +296,30 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	)
 	mw.panicBtn.Importance = widget.DangerImportance
 
-	headerTop := container.NewBorder(
+	headerActionsRow := container.NewBorder(
 		nil, nil,
 		mw.activeBadgeLbl,
+		container.NewHBox(
+			mw.miniToggleBtn,
+			mw.updateBtn,
+			settingsBtn,
+			mw.panicBtn,
+		),
+		nil,
+	)
+	headerStatusRow := container.NewBorder(
+		nil, nil,
+		nil,
 		container.NewHBox(
 			widget.NewLabel("UI:"),
 			mw.uiScaleSel,
 			widget.NewLabel("Text:"),
 			mw.fontScaleSel,
 			mw.highContrastCk,
-			mw.miniToggleBtn,
-			mw.updateBtn,
-			settingsBtn,
-			mw.panicBtn,
 		),
 		mw.nowSpeakingLbl,
 	)
+	headerTop := container.NewVBox(headerActionsRow, headerStatusRow)
 
 	// 2. Left Pane — Radio Deck (Platform Selector + Channel Name)
 	mw.PlatformSelect = widget.NewSelect([]string{"Twitch", "YouTube", "Kick", "TikTok"}, nil)
@@ -379,7 +388,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		container.NewVScroll(mw.lineupsBox),
 	)
 
-	libraryTabs := container.NewAppTabs(
+	mw.libraryTabs = container.NewAppTabs(
 		container.NewTabItemWithIcon("Saved Streamers", theme.AccountIcon(), savedStreamersTab),
 		container.NewTabItemWithIcon("Lineups / Co-Streams", theme.ListIcon(), lineupsTab),
 	)
@@ -393,7 +402,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 			nil, nil, nil,
 			mixerScroll,
 		),
-		libraryTabs,
+		mw.libraryTabs,
 	)
 	leftSplit.Offset = 0.58
 
@@ -633,7 +642,7 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			moreBtn.Importance = widget.LowImportance
 			actions := container.NewHBox(replayBtn, moreBtn)
 
-			return container.NewBorder(nil, nil, prefixBox, actions, msgLbl)
+			return container.NewBorder(nil, nil, container.NewCenter(prefixBox), actions, msgLbl)
 		},
 		func(id widget.ListItemID, item fyne.CanvasObject) {
 			mw.mu.Lock()
@@ -650,7 +659,8 @@ func (mw *MainWindow) buildLiveLogWidget() {
 
 			border := item.(*fyne.Container)
 			msgLbl := border.Objects[0].(*widget.Label)
-			prefixBox := border.Objects[1].(*fyne.Container)
+			prefixWrap := border.Objects[1].(*fyne.Container)
+			prefixBox := prefixWrap.Objects[0].(*fyne.Container)
 			actions := border.Objects[2].(*fyne.Container)
 
 			statusLbl := prefixBox.Objects[0].(*widget.Label)

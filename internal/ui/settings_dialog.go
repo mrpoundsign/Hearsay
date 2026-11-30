@@ -18,6 +18,7 @@ import (
 
 	"github.com/mrpoundsign/Hearsay/internal/config"
 	"github.com/mrpoundsign/TownCrier/pkg/chat"
+	"github.com/mrpoundsign/TownCrier/pkg/translate"
 	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
 
@@ -644,6 +645,29 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	targetLangEntry.SetPlaceHolder("en, es, fr, de, ja...")
 	targetLangEntry.SetText(cfg.Translation.TargetLang)
 
+	ignorePhrasesDesc := widget.NewLabel("Ignored Phrases (Never Translate — one pattern per line). Supports (hi, hello) nana array expansion and stretched-letter matching (\"hiii nanaaa\"):")
+	ignorePhrasesDesc.Wrapping = fyne.TextWrapWord
+
+	ignorePhrasesPreviewLbl := widget.NewLabel("")
+	ignorePhrasesPreviewLbl.Wrapping = fyne.TextWrapWord
+
+	updateIgnorePhrasesPreview := func(raw string) {
+		lines := parseLineList(raw)
+		if len(lines) == 0 {
+			ignorePhrasesPreviewLbl.SetText("0 patterns configured.")
+			return
+		}
+		expanded := translate.ExpandIgnorePhrases(lines)
+		ignorePhrasesPreviewLbl.SetText(fmt.Sprintf("%d pattern(s) → expands to %d phrase(s).", len(lines), len(expanded)))
+	}
+
+	ignorePhrasesEntry := widget.NewMultiLineEntry()
+	ignorePhrasesEntry.SetMinRowsVisible(4)
+	ignorePhrasesEntry.SetPlaceHolder("(hi, hello) nana\nnana")
+	ignorePhrasesEntry.SetText(strings.Join(cfg.Translation.IgnorePhrases, "\n"))
+	updateIgnorePhrasesPreview(ignorePhrasesEntry.Text)
+	ignorePhrasesEntry.OnChanged = updateIgnorePhrasesPreview
+
 	hkPauseEntry := widget.NewEntry()
 	hkPauseEntry.SetText(cfg.Accessibility.Hotkeys.PauseResume)
 	hkSkipEntry := widget.NewEntry()
@@ -732,6 +756,9 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			transEnabledCk,
 			widget.NewLabel("Target Language (ISO-639-1):"),
 			targetLangEntry,
+			ignorePhrasesDesc,
+			ignorePhrasesEntry,
+			ignorePhrasesPreviewLbl,
 			widget.NewSeparator(),
 			widget.NewLabel("Global Hotkeys (e.g. Ctrl+Shift+P):"),
 			container.NewGridWithColumns(2,
@@ -827,6 +854,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 
 			c.Translation.Enabled = transEnabledCk.Checked
 			c.Translation.TargetLang = strings.TrimSpace(targetLangEntry.Text)
+			c.Translation.IgnorePhrases = parseLineList(ignorePhrasesEntry.Text)
 
 			c.Accessibility.Hotkeys.PauseResume = strings.TrimSpace(hkPauseEntry.Text)
 			c.Accessibility.Hotkeys.SkipCurrent = strings.TrimSpace(hkSkipEntry.Text)
@@ -887,6 +915,26 @@ func parseCSVList(raw string) []string {
 		if trimmed != "" {
 			out = append(out, trimmed)
 		}
+	}
+	return out
+}
+
+func parseLineList(raw string) []string {
+	var out []string
+	seen := make(map[string]struct{})
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	for line := range strings.SplitSeq(normalized, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
 	}
 	return out
 }

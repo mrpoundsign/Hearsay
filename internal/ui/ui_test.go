@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	fynetest "fyne.io/fyne/v2/test"
@@ -260,5 +261,14 @@ func TestUpdateCheckHeaderAndNoOpInTests(t *testing.T) {
 	})
 	if called {
 		t.Errorf("expected TriggerManualUpdateCheck to be a no-op under testing.Testing()")
+	}
+}
+
+func TestParseLineListPreservesExpansionCommas(t *testing.T) {
+	raw := "  (hi, hello) nana \r\n\r\n(HI, HELLO) NANA\nnana\n  good (morning, night) nana  "
+	got := parseLineList(raw)
+	want := []string{"(hi, hello) nana", "nana", "good (morning, night) nana"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("parseLineList = %#v, want %#v", got, want)
 	}
 }

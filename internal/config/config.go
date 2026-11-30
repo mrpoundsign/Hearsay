@@ -130,14 +130,15 @@ type HotkeyConfig struct {
 
 // TranslationConfig configures optional automatic chat translation before speech synthesis.
 type TranslationConfig struct {
-	Enabled       bool    `json:"enabled"`
-	TargetLang    string  `json:"target_lang"`
-	MinConfidence float64 `json:"min_confidence"`
-	Provider      string  `json:"provider"`
-	ContactEmail  string  `json:"contact_email"`
-	EndpointURL   string  `json:"endpoint_url"`
-	Model         string  `json:"model"`
-	APIKey        string  `json:"api_key,omitempty"`
+	Enabled       bool     `json:"enabled"`
+	TargetLang    string   `json:"target_lang"`
+	MinConfidence float64  `json:"min_confidence"`
+	IgnorePhrases []string `json:"ignore_phrases,omitempty"`
+	Provider      string   `json:"provider"`
+	ContactEmail  string   `json:"contact_email"`
+	EndpointURL   string   `json:"endpoint_url"`
+	Model         string   `json:"model"`
+	APIKey        string   `json:"api_key,omitempty"`
 }
 
 // StreamSlotConfig configures a single live stream listener slot.
@@ -337,6 +338,7 @@ func (c *Config) Normalize() {
 	if strings.TrimSpace(c.Translation.Provider) == "" {
 		c.Translation.Provider = "mymemory"
 	}
+	c.Translation.IgnorePhrases = normalizeIgnorePhrases(c.Translation.IgnorePhrases)
 	for i := range c.ActiveSlots {
 		normalizeSlot(&c.ActiveSlots[i])
 	}
@@ -350,6 +352,30 @@ func (c *Config) Normalize() {
 			normalizeSlot(&c.Lineups[i].Slots[j])
 		}
 	}
+}
+
+func normalizeIgnorePhrases(phrases []string) []string {
+	if len(phrases) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(phrases))
+	seen := make(map[string]struct{}, len(phrases))
+	for _, raw := range phrases {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func normalizeSlot(s *StreamSlotConfig) {

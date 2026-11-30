@@ -687,18 +687,27 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 
 	// 3. Optional Translation
 	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)
-		res, err := s.translator.Translate(ctx, cleanedText, translate.Options{
-			Provider:     cfgSnap.Translation.Provider,
-			TargetLang:   cfgSnap.Translation.TargetLang,
-			ContactEmail: cfgSnap.Translation.ContactEmail,
-			EndpointURL:  cfgSnap.Translation.EndpointURL,
-			Model:        cfgSnap.Translation.Model,
-			APIKey:       cfgSnap.Translation.APIKey,
+		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, translate.DetectOptions{
+			TargetLang:    cfgSnap.Translation.TargetLang,
+			MinConfidence: cfgSnap.Translation.MinConfidence,
+			IgnorePhrases: cfgSnap.Translation.IgnorePhrases,
 		})
-		cancel()
-		if err == nil && strings.TrimSpace(res.TranslatedText) != "" {
-			cleanedText = strings.TrimSpace(res.TranslatedText)
+		if shouldTrans {
+			ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)
+			res, err := s.translator.Translate(ctx, cleanedText, translate.Options{
+				Provider:      cfgSnap.Translation.Provider,
+				TargetLang:    cfgSnap.Translation.TargetLang,
+				SourceLang:    detectedLang,
+				ContactEmail:  cfgSnap.Translation.ContactEmail,
+				EndpointURL:   cfgSnap.Translation.EndpointURL,
+				Model:         cfgSnap.Translation.Model,
+				APIKey:        cfgSnap.Translation.APIKey,
+				IgnorePhrases: slices.Clone(cfgSnap.Translation.IgnorePhrases),
+			})
+			cancel()
+			if err == nil && strings.TrimSpace(res.TranslatedText) != "" {
+				cleanedText = strings.TrimSpace(res.TranslatedText)
+			}
 		}
 	}
 

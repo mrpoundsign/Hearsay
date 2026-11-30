@@ -1,8 +1,12 @@
 package listener
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -531,5 +535,64 @@ func TestIsShortHypeSpamPausePunctuation(t *testing.T) {
 		if !IsShortHypeSpam(msg) {
 			t.Errorf("expected IsShortHypeSpam(%q) to be true", msg)
 		}
+	}
+}
+
+func TestSessionTranslationIgnorePhrases(t *testing.T) {
+	var apiHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"translatedText": "Hello friends, how are you?",
+		})
+	}))
+	defer srv.Close()
+
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	cfg.Audio.SpeakNames = false
+	cfg.Translation.Enabled = true
+	cfg.Translation.Provider = "libretranslate"
+	cfg.Translation.TargetLang = "en"
+	cfg.Translation.MinConfidence = 0.65
+	cfg.Translation.EndpointURL = srv.URL
+	cfg.Translation.IgnorePhrases = []string{"(hi, hello) nana"}
+	_ = store.Save(cfg)
+
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+	sess.translator.SetHTTPClient(srv.Client())
+	sess.SetConnectorFactory(func(_ string, _ func(ev *chat.Event), onStatus func(status string, detail string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{Platform: "twitch", Channel: "nana_stream", Volume: 1.0})
+
+	// 1. Ignored phrase variant ("hiii nanaaa") skips translation completely (0 API hits)
+	sess.HandleInboundEvent("twitch:nana_stream", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		UserName: "viewer1",
+		Text:     "hiii nanaaa!!",
+	})
+	if apiHits.Load() != 0 {
+		t.Fatalf("expected 0 API hits for ignored phrase, got %d", apiHits.Load())
+	}
+	logs := sess.LogSnapshot()
+	if len(logs) != 1 || logs[0].SpokenText != "hii nanaa!" {
+		t.Fatalf("unexpected log entry for ignored phrase: %+v", logs)
+	}
+
+	// 2. Genuine foreign chat message is still translated normally
+	sess.HandleInboundEvent("twitch:nana_stream", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		UserName: "viewer2",
+		Text:     "Hola amigos, ¿cómo están hoy?",
+	})
+	if apiHits.Load() != 1 {
+		t.Fatalf("expected 1 API hit for Spanish message, got %d", apiHits.Load())
+	}
+	logs = sess.LogSnapshot()
+	if len(logs) != 2 || logs[1].SpokenText != "Hello friends, how are you?" {
+		t.Fatalf("expected translated Spanish message in log, got %+v", logs)
 	}
 }

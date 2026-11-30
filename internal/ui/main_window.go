@@ -44,9 +44,10 @@ type MainWindow struct {
 	pendingRelease *updater.ReleaseInfo
 
 	// Top Header & Accessibility Bar
-	activeBadgeLbl *widget.Label
-	nowSpeakingLbl *widget.Label
-	lastStatusText string
+	activeBadgeLbl     *widget.Label
+	nowSpeakingLbl     *widget.Label
+	miniNowSpeakingLbl *widget.Label
+	lastStatusText     string
 	uiScaleSel     *widget.Select
 	fontScaleSel   *widget.Select
 	highContrastCk *widget.Check
@@ -68,6 +69,7 @@ type MainWindow struct {
 	tuneErrorLbl   *widget.Label
 
 	// Left Pane: Active Streams Mixer & Saved Library
+	leftSplit         *container.Split
 	mixerCardsBox     *fyne.Container
 	savedStreamersBox *fyne.Container
 	lineupsBox        *fyne.Container
@@ -180,11 +182,11 @@ func (mw *MainWindow) startStartupUpdateCheck() {
 			mw.mu.Unlock()
 
 			if mw.updateBtn != nil {
-				mw.updateBtn.SetText("⬆ Update v" + rel.Version)
+				mw.updateBtn.SetText("Update v" + rel.Version)
 				mw.updateBtn.Show()
 			}
 			if mw.nowSpeakingLbl != nil && (mw.lastStatusText == "" || strings.HasPrefix(mw.lastStatusText, "Idle")) {
-				mw.nowSpeakingLbl.SetText("⬆ Update available: Hearsay v" + rel.Version + " — click 'Update' in the top bar.")
+				mw.nowSpeakingLbl.SetText("Update available: Hearsay v" + rel.Version + " — click 'Update' in the top bar.")
 			}
 
 			curCfg := mw.Session.ConfigSnapshot()
@@ -200,7 +202,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	// 1. Top Header & Quick Controls Bar
 	mw.activeBadgeLbl = widget.NewLabelWithStyle("Hearsay — 0 Active Streams", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	mw.lastStatusText = "Idle — Listening for chat..."
-	mw.nowSpeakingLbl = widget.NewLabelWithStyle(mw.lastStatusText, fyne.TextAlignLeading, fyne.TextStyle{Italic: true})
+	mw.nowSpeakingLbl = widget.NewLabelWithStyle(mw.lastStatusText, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	mw.nowSpeakingLbl.Truncation = fyne.TextTruncateEllipsis
 
 	mw.uiScaleSel = widget.NewSelect(UIScaleOptions(), nil)
@@ -233,6 +235,14 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		})
 		sc := mw.Session.ConfigSnapshot()
 		mw.App.Settings().SetTheme(NewHearsayTheme(sc.Accessibility.FontScale, sc.Accessibility.HighContrast))
+		if mw.leftSplit != nil {
+			if scale >= 1.20 {
+				mw.leftSplit.SetOffset(0.71)
+			} else {
+				mw.leftSplit.SetOffset(0.65)
+			}
+		}
+		mw.refreshMixerAndLibrary()
 		mw.refreshLog()
 	}
 
@@ -244,6 +254,8 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		})
 		sc := mw.Session.ConfigSnapshot()
 		mw.App.Settings().SetTheme(NewHearsayTheme(sc.Accessibility.FontScale, sc.Accessibility.HighContrast))
+		mw.refreshMixerAndLibrary()
+		mw.refreshLog()
 	}
 
 	mw.miniToggleBtn = mw.newTipBtn(
@@ -256,7 +268,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	)
 
 	mw.updateBtn = mw.newTipBtn(
-		"⬆ Update",
+		"Update",
 		theme.DownloadIcon(),
 		"A newer version of Hearsay is available — click to review and install",
 		func() {
@@ -307,6 +319,10 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		),
 		nil,
 	)
+	nowSpeakingBanner := newCompactSurfaceCard(
+		container.NewBorder(nil, nil, newStatusDot(colorEmeraldFocus, 9), nil, mw.nowSpeakingLbl),
+		cfg.Accessibility.HighContrast,
+	)
 	headerStatusRow := container.NewBorder(
 		nil, nil,
 		nil,
@@ -317,7 +333,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 			mw.fontScaleSel,
 			mw.highContrastCk,
 		),
-		mw.nowSpeakingLbl,
+		nowSpeakingBanner,
 	)
 	headerTop := container.NewVBox(headerActionsRow, headerStatusRow)
 
@@ -326,7 +342,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	mw.PlatformSelect.SetSelected("Twitch")
 
 	mw.QuickTuneEntry = widget.NewEntry()
-	mw.QuickTuneEntry.SetPlaceHolder("Channel name or paste stream URL (e.g. MoCoMade)...")
+	mw.QuickTuneEntry.SetPlaceHolder("Channel name or stream URL...")
 	mw.QuickTuneEntry.OnSubmitted = func(_ string) {
 		mw.handleTuneIn()
 	}
@@ -344,17 +360,17 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	mw.tuneErrorLbl = widget.NewLabel("")
 	mw.tuneErrorLbl.Hide()
 
-	quickTuneHeader := widget.NewLabelWithStyle("Quick Tune — Select Platform & Enter Channel", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	quickTuneHeader := widget.NewLabelWithStyle("Quick Tune — Platform & Channel", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	quickTuneHeader.Truncation = fyne.TextTruncateEllipsis
 
-	quickTuneBox := container.NewVBox(
+	quickTuneBox := newSurfaceCard(container.NewVBox(
 		quickTuneHeader,
 		container.NewBorder(nil, nil, mw.PlatformSelect, mw.TuneInBtn, mw.QuickTuneEntry),
 		mw.tuneErrorLbl,
-	)
+	), cfg.Accessibility.HighContrast)
 
 	mw.mixerCardsBox = container.NewVBox()
-	mixerScroll := container.NewVScroll(mw.mixerCardsBox)
+	mixerScroll := container.NewVScroll(insetPad(2, 14, 6, 2, mw.mixerCardsBox))
 	mixerScroll.SetMinSize(fyne.NewSize(260, 200))
 
 	mw.savedStreamersBox = container.NewVBox()
@@ -378,14 +394,14 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	)
 
 	savedStreamersTab := container.NewBorder(
-		container.NewPadded(addSavedStreamerBtn),
+		insetPad(6, 14, 4, 4, addSavedStreamerBtn),
 		nil, nil, nil,
-		container.NewVScroll(mw.savedStreamersBox),
+		container.NewVScroll(insetPad(2, 14, 6, 4, mw.savedStreamersBox)),
 	)
 	lineupsTab := container.NewBorder(
-		container.NewPadded(saveLineupBtn),
+		insetPad(6, 14, 4, 4, saveLineupBtn),
 		nil, nil, nil,
-		container.NewVScroll(mw.lineupsBox),
+		container.NewVScroll(insetPad(2, 14, 6, 4, mw.lineupsBox)),
 	)
 
 	mw.libraryTabs = container.NewAppTabs(
@@ -393,18 +409,22 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		container.NewTabItemWithIcon("Lineups / Co-Streams", theme.ListIcon(), lineupsTab),
 	)
 
-	mixerHeader := widget.NewLabelWithStyle("Active Streams Mixer (Volume, Stereo Pan & Crowd Filter)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	mixerHeader := widget.NewLabelWithStyle("Active Streams Mixer", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	mixerHeader.Truncation = fyne.TextTruncateEllipsis
 
-	leftSplit := container.NewVSplit(
+	mw.leftSplit = container.NewVSplit(
 		container.NewBorder(
-			container.NewVBox(quickTuneBox, widget.NewSeparator(), mixerHeader),
+			container.NewVBox(quickTuneBox, insetPad(4, 2, 2, 2, mixerHeader)),
 			nil, nil, nil,
 			mixerScroll,
 		),
 		mw.libraryTabs,
 	)
-	leftSplit.Offset = 0.58
+	if cfg.Accessibility.FontScale >= 1.20 {
+		mw.leftSplit.Offset = 0.71
+	} else {
+		mw.leftSplit.Offset = 0.65
+	}
 
 	// 3. Right Pane — Transport & Unified Live Log (compact min-width so HSplit is freely resizable)
 	mw.buildTransportWidgets(cfg)
@@ -430,33 +450,35 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 		mw.refreshLog()
 	}
 
-	logHeaderRow := container.NewBorder(
+	logHeaderRow := insetPad(2, 6, 2, 4, container.NewBorder(
 		nil, nil, nil,
 		container.NewHBox(mw.speakEmotesCk, mw.channelIconsCk),
 		logHeader,
-	)
+	))
 
-	rightPane := container.NewBorder(
+	transportCard := newSurfaceCard(mw.buildTransportBar(), cfg.Accessibility.HighContrast)
+
+	rightPane := insetPad(0, 2, 0, 6, container.NewBorder(
 		container.NewVBox(
-			mw.buildTransportBar(),
-			widget.NewSeparator(),
+			transportCard,
 			logHeaderRow,
+			widget.NewSeparator(),
 		),
 		nil, nil, nil,
 		mw.logList,
-	)
+	))
 
-	mainSplit := container.NewHSplit(leftSplit, rightPane)
-	mainSplit.Offset = 0.50
+	mainSplit := container.NewHSplit(insetPad(0, 6, 0, 0, mw.leftSplit), rightPane)
+	mainSplit.Offset = 0.48
 
 	mw.tooltipBubble, mw.tooltipText = buildTooltipBubble()
 	mw.tooltipLayer = container.NewWithoutLayout(mw.tooltipBubble)
 
-	baseFullRoot := container.NewBorder(
+	baseFullRoot := insetPad(6, 10, 8, 10, container.NewBorder(
 		container.NewVBox(headerTop, widget.NewSeparator()),
 		nil, nil, nil,
 		mainSplit,
-	)
+	))
 	mw.fullRoot = container.NewStack(baseFullRoot, mw.tooltipLayer)
 
 	mw.miniRoot = mw.buildMiniPlayerRoot()
@@ -566,6 +588,7 @@ func (mw *MainWindow) buildTransportWidgets(cfg *config.Config) {
 			}
 		},
 	)
+	mw.pauseBtn.Importance = widget.MediumImportance
 
 	mw.skipBtn = mw.newTipBtn(
 		"Skip",
@@ -597,7 +620,7 @@ func (mw *MainWindow) buildTransportWidgets(cfg *config.Config) {
 
 func (mw *MainWindow) buildTransportBar() fyne.CanvasObject {
 	outputRow := container.NewBorder(nil, nil, widget.NewLabel("Output:"), mw.deviceRefreshBtn, mw.deviceSel)
-	slidersRow := container.NewGridWithColumns(2,
+	slidersRow := newWeightedTwoCol(0.50, 14,
 		container.NewBorder(nil, nil, mw.masterVolLbl, nil, mw.masterVolSld),
 		container.NewBorder(nil, nil, mw.speedLbl, nil, mw.speedSld),
 	)
@@ -610,6 +633,87 @@ func (mw *MainWindow) buildTransportBar() fyne.CanvasObject {
 	return container.NewVBox(outputRow, slidersRow, buttonsRow)
 }
 
+type logRowWidget struct {
+	widget.BaseWidget
+	accentBar *canvas.Rectangle
+	badge     *pillBadgeWidget
+	platImg   *canvas.Image
+	chanImg   *canvas.Image
+	chanLbl   *widget.Label
+	userLbl   *clickableChatterLabel
+	msgLbl    *widget.Label
+	replayBtn *TooltipButton
+	moreBtn   *TooltipButton
+	prefixBox *fyne.Container
+	topRow    *fyne.Container
+	body      *fyne.Container
+	root      fyne.CanvasObject
+}
+
+func newLogRowWidget(mw *MainWindow) *logRowWidget {
+	accentBar := canvas.NewRectangle(color.Transparent)
+	accentBar.SetMinSize(fyne.NewSize(3, 10))
+
+	badge := newPillBadgeWidget()
+
+	platImg := canvas.NewImageFromResource(assets.TwitchIcon)
+	platImg.FillMode = canvas.ImageFillContain
+	platImg.SetMinSize(fyne.NewSize(16, 16))
+
+	chanImg := canvas.NewImageFromResource(assets.GenericStreamIcon)
+	chanImg.FillMode = canvas.ImageFillContain
+	chanImg.SetMinSize(fyne.NewSize(18, 18))
+	chanImg.Hide()
+
+	chanLbl := widget.NewLabel("Channel · C")
+	userLbl := newClickableChatterLabel(mw.showTooltipForObject, mw.hideTooltipForObject)
+
+	prefixBox := container.NewHBox(
+		badge,
+		container.NewCenter(platImg),
+		container.NewCenter(chanImg),
+		chanLbl,
+		newHSpacer(8),
+		userLbl,
+	)
+
+	replayBtn := mw.newTipBtn("", theme.MediaReplayIcon(), "Replay this message aloud", nil)
+	replayBtn.Importance = widget.LowImportance
+	moreBtn := mw.newTipBtn("", theme.MoreHorizontalIcon(), "More actions (VIP, Assign Voice, Mute)", nil)
+	moreBtn.Importance = widget.LowImportance
+	actions := container.NewHBox(replayBtn, moreBtn)
+
+	topRow := container.NewBorder(nil, nil, prefixBox, actions, nil)
+
+	msgLbl := widget.NewLabel("Message template")
+	msgLbl.Wrapping = fyne.TextWrapWord
+
+	body := newTightVBox(0, topRow, msgLbl)
+	root := container.NewBorder(nil, nil, accentBar, nil, insetPad(2, 14, 2, 8, body))
+
+	rw := &logRowWidget{
+		accentBar: accentBar,
+		badge:     badge,
+		platImg:   platImg,
+		chanImg:   chanImg,
+		chanLbl:   chanLbl,
+		userLbl:   userLbl,
+		msgLbl:    msgLbl,
+		replayBtn: replayBtn,
+		moreBtn:   moreBtn,
+		prefixBox: prefixBox,
+		topRow:    topRow,
+		body:      body,
+		root:      root,
+	}
+	rw.ExtendBaseWidget(rw)
+	return rw
+}
+
+func (rw *logRowWidget) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(rw.root)
+}
+
 func (mw *MainWindow) buildLiveLogWidget() {
 	mw.logList = widget.NewList(
 		func() int {
@@ -618,31 +722,7 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			return len(mw.logEntries)
 		},
 		func() fyne.CanvasObject {
-			statusLbl := widget.NewLabel("[OK]")
-			platImg := canvas.NewImageFromResource(assets.TwitchIcon)
-			platImg.FillMode = canvas.ImageFillContain
-			platImg.SetMinSize(fyne.NewSize(18, 18))
-
-			chanImg := canvas.NewImageFromResource(assets.GenericStreamIcon)
-			chanImg.FillMode = canvas.ImageFillContain
-			chanImg.SetMinSize(fyne.NewSize(20, 20))
-			chanImg.Hide()
-
-			chanLbl := widget.NewLabel("[Channel C]")
-			userLbl := newClickableChatterLabel(mw.showTooltipForObject, mw.hideTooltipForObject)
-
-			prefixBox := container.NewHBox(statusLbl, platImg, chanImg, chanLbl, userLbl)
-
-			msgLbl := widget.NewLabel("Message template")
-			msgLbl.Wrapping = fyne.TextWrapWord
-
-			replayBtn := mw.newTipBtn("", theme.MediaReplayIcon(), "Replay this message aloud", nil)
-			replayBtn.Importance = widget.LowImportance
-			moreBtn := mw.newTipBtn("", theme.MoreHorizontalIcon(), "More actions (VIP, Assign Voice, Mute)", nil)
-			moreBtn.Importance = widget.LowImportance
-			actions := container.NewHBox(replayBtn, moreBtn)
-
-			return container.NewBorder(nil, nil, container.NewCenter(prefixBox), actions, msgLbl)
+			return newLogRowWidget(mw)
 		},
 		func(id widget.ListItemID, item fyne.CanvasObject) {
 			mw.mu.Lock()
@@ -656,45 +736,35 @@ func (mw *MainWindow) buildLiveLogWidget() {
 
 			cfg := mw.Session.ConfigSnapshot()
 			showChanIcons := cfg.Accessibility.ShowChannelIcons
+			highContrast := cfg.Accessibility.HighContrast
 
-			border := item.(*fyne.Container)
-			msgLbl := border.Objects[0].(*widget.Label)
-			prefixWrap := border.Objects[1].(*fyne.Container)
-			prefixBox := prefixWrap.Objects[0].(*fyne.Container)
-			actions := border.Objects[2].(*fyne.Container)
+			rw := item.(*logRowWidget)
+			applyLogStatusBadge(rw.badge, rw.accentBar, entry)
 
-			statusLbl := prefixBox.Objects[0].(*widget.Label)
-			platImg := prefixBox.Objects[1].(*canvas.Image)
-			chanImg := prefixBox.Objects[2].(*canvas.Image)
-			chanLbl := prefixBox.Objects[3].(*widget.Label)
-			userLbl := prefixBox.Objects[4].(*clickableChatterLabel)
-
-			replayBtn := actions.Objects[0].(*TooltipButton)
-			moreBtn := actions.Objects[1].(*TooltipButton)
-
-			statusLbl.SetText(formatLogBadge(entry))
-			platImg.Resource = assets.PlatformIcon(entry.Platform)
-			platImg.Refresh()
+			rw.platImg.Resource = assets.PlatformIcon(entry.Platform)
+			rw.platImg.Refresh()
 
 			panTag := formatPanBadge(entry.Pan)
 			if showChanIcons {
-				chanLbl.Hide()
-				chanImg.Resource = ChannelAvatarResource(entry.Platform, entry.Channel, func() {
+				rw.chanLbl.Hide()
+				rw.chanImg.Resource = ChannelAvatarResource(entry.Platform, entry.Channel, func() {
 					mw.refreshLog()
 				})
-				chanImg.Show()
-				chanImg.Refresh()
+				rw.chanImg.Show()
+				rw.chanImg.Refresh()
 			} else {
-				chanImg.Hide()
-				chanLbl.SetText(fmt.Sprintf("[%s %s]", entry.Channel, panTag))
-				chanLbl.Show()
+				rw.chanImg.Hide()
+				rw.chanLbl.SetText(fmt.Sprintf("%s · %s", entry.Channel, panTag))
+				rw.chanLbl.Show()
+				rw.chanLbl.Refresh()
 			}
 
 			colHex := entry.UserColor
 			if colHex == "" {
 				colHex = listener.ResolveChatterColorHex(entry.Platform, entry.UserName, "")
 			}
-			userCol := ParseHexColor(colHex, color.NRGBA{R: 0x38, G: 0xBD, B: 0xF8, A: 0xFF})
+			rawCol := ParseHexColor(colHex, color.NRGBA{R: 0x38, G: 0xBD, B: 0xF8, A: 0xFF})
+			userCol := ensureReadableOnDark(rawCol, highContrast)
 			profURL := listener.ProfileURL(entry.Platform, entry.UserName, entry.UserID)
 			var onUserTap func()
 			tip := fmt.Sprintf("Chatter: @%s (%s)", entry.UserName, entry.Platform)
@@ -709,35 +779,40 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			if streamTip := formatHearsayStreamTooltip(entry); streamTip != "" {
 				tip += "\n" + streamTip
 			}
-			userLbl.SetChatter(entry.UserName+":", userCol, tip, onUserTap)
+			rw.userLbl.SetChatter(entry.UserName+":", userCol, tip, onUserTap)
 
-			msgLbl.SetText(entry.Text)
+			rw.msgLbl.SetText(entry.Text)
 
-			// Compute dynamic word-wrapped row height so multi-line messages never get truncated
+			rw.badge.Refresh()
+			rw.prefixBox.Refresh()
+			rw.topRow.Refresh()
+			rw.body.Refresh()
+			rw.root.Refresh()
+			rw.Refresh()
+
+			// Compute dynamic word-wrapped row height across full row width so multi-line messages never clip.
 			listWidth := mw.logList.Size().Width
 			if listWidth <= 0 {
-				listWidth = 460
+				listWidth = 480
 			}
-			availMsgWidth := listWidth - prefixBox.MinSize().Width - actions.MinSize().Width - 20
-			if availMsgWidth < 110 {
-				availMsgWidth = 110
-			}
-			msgLbl.Resize(fyne.NewSize(availMsgWidth, msgLbl.MinSize().Height))
-			rowHeight := max(float32(38), msgLbl.MinSize().Height+8)
+			availMsgWidth := max(float32(160), listWidth-34)
+			rw.msgLbl.Resize(fyne.NewSize(availMsgWidth, rw.msgLbl.MinSize().Height))
+			topH := max(rw.replayBtn.MinSize().Height, rw.userLbl.MinSize().Height)
+			rowHeight := max(float32(46), topH+rw.msgLbl.MinSize().Height+6)
 			mw.logList.SetItemHeight(id, rowHeight)
 
 			entryID := entry.ID
 			chatter := entry.UserName
 			entryCopy := entry
-			replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", chatter))
-			replayBtn.OnTapped = func() {
+			rw.replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", chatter))
+			rw.replayBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
 				mw.Session.ReplayEntry(entryID)
 			}
-			moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", chatter))
-			moreBtn.OnTapped = func() {
+			rw.moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", chatter))
+			rw.moreBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
-				mw.showChatterActionsMenu(moreBtn, entryCopy)
+				mw.showChatterActionsMenu(rw.moreBtn, entryCopy)
 			}
 		},
 	)
@@ -807,6 +882,13 @@ func (mw *MainWindow) buildMiniPlayerRoot() fyne.CanvasObject {
 	miniPanicBtn.Importance = widget.DangerImportance
 	mw.miniPanicBtn = miniPanicBtn
 
+	mw.miniNowSpeakingLbl = widget.NewLabelWithStyle(mw.lastStatusText, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	mw.miniNowSpeakingLbl.Truncation = fyne.TextTruncateEllipsis
+	miniBanner := newCompactSurfaceCard(
+		container.NewBorder(nil, nil, newStatusDot(colorEmeraldFocus, 8), nil, mw.miniNowSpeakingLbl),
+		false,
+	)
+
 	topBar := container.NewBorder(
 		nil, nil,
 		widget.NewLabelWithStyle("Hearsay Mini", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
@@ -814,11 +896,11 @@ func (mw *MainWindow) buildMiniPlayerRoot() fyne.CanvasObject {
 		nil,
 	)
 
-	return container.NewBorder(
-		container.NewVBox(topBar, mw.nowSpeakingLbl, widget.NewSeparator()),
+	return insetPad(6, 8, 6, 8, container.NewBorder(
+		container.NewVBox(topBar, miniBanner, widget.NewSeparator()),
 		nil, nil, nil,
 		mw.logList,
-	)
+	))
 }
 
 // ToggleMiniMode switches the window between the Full Radio Deck and the compact Always-on-Top Mini Player.
@@ -876,16 +958,16 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 	defer mw.uiMu.Unlock()
 
 	slots := mw.Session.SlotsSnapshot()
-	mw.activeBadgeLbl.SetText(fmt.Sprintf("Hearsay — %d Active Stream(s)", len(slots)))
+	streamWord := "Streams"
+	if len(slots) == 1 {
+		streamWord = "Stream"
+	}
+	mw.activeBadgeLbl.SetText(fmt.Sprintf("Hearsay — %d Active %s", len(slots), streamWord))
 
 	mw.mixerCardsBox.RemoveAll()
 	if len(slots) == 0 {
-		emptyLbl := widget.NewLabelWithStyle(
-			"No active streams. Select a platform and type a channel name above, or launch a Saved Streamer / Lineup below.",
-			fyne.TextAlignCenter,
-			fyne.TextStyle{Italic: true},
-		)
-		emptyLbl.Wrapping = fyne.TextWrapWord
+		emptyLbl := newSubtleLabel("No active streams. Select a platform and enter a channel above, or launch a Saved Streamer or Lineup below.")
+		emptyLbl.Alignment = fyne.TextAlignCenter
 		mw.mixerCardsBox.Add(container.NewPadded(emptyLbl))
 	} else {
 		for _, st := range slots {
@@ -897,8 +979,7 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 	cfg := mw.Session.ConfigSnapshot()
 	mw.savedStreamersBox.RemoveAll()
 	if len(cfg.SavedStreamers) == 0 {
-		emptySaved := widget.NewLabelWithStyle("No saved streamers yet. Click Save on any active stream or + Add Saved Streamer.", fyne.TextAlignLeading, fyne.TextStyle{Italic: true})
-		emptySaved.Wrapping = fyne.TextWrapWord
+		emptySaved := newSubtleLabel("No saved streamers yet. Click Save on any active stream or Add Saved Streamer.")
 		mw.savedStreamersBox.Add(emptySaved)
 	} else {
 		for _, st := range cfg.SavedStreamers {
@@ -909,7 +990,7 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 				img := canvas.NewImageFromResource(assets.PlatformIcon(c.Platform))
 				img.FillMode = canvas.ImageFillContain
 				img.SetMinSize(fyne.NewSize(16, 16))
-				iconsBox.Add(img)
+				iconsBox.Add(container.NewCenter(img))
 				pName := assets.PlatformDisplayName(c.Platform)
 				if !strings.EqualFold(c.Channel, streamer.DisplayName) {
 					platNames = append(platNames, fmt.Sprintf("%s: %s", pName, c.Channel))
@@ -917,7 +998,7 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 					platNames = append(platNames, pName)
 				}
 			}
-			lbl := widget.NewLabel(fmt.Sprintf("%s [%s]", streamer.DisplayName, strings.Join(platNames, ", ")))
+			lbl := widget.NewLabel(fmt.Sprintf("%s  ·  %s", streamer.DisplayName, strings.Join(platNames, " · ")))
 			lbl.Truncation = fyne.TextTruncateEllipsis
 
 			tuneBtn := mw.newTipBtn("Tune In", theme.MediaPlayIcon(), "Connect to "+streamer.DisplayName, func() {
@@ -933,7 +1014,8 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 				})
 				mw.refreshMixerAndLibrary()
 			})
-			row := container.NewBorder(nil, nil, iconsBox, container.NewHBox(tuneBtn, editBtn, delBtn), lbl)
+			delBtn.Importance = widget.LowImportance
+			row := insetPad(2, 2, 2, 2, container.NewBorder(nil, nil, iconsBox, container.NewHBox(tuneBtn, editBtn, delBtn), lbl))
 			mw.savedStreamersBox.Add(row)
 		}
 	}
@@ -941,8 +1023,7 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 
 	mw.lineupsBox.RemoveAll()
 	if len(cfg.Lineups) == 0 {
-		emptyLineups := widget.NewLabelWithStyle("No saved lineups yet. Tune in to multiple streams, set their Left/Right stereo pan, and click Save Active Streams as Lineup.", fyne.TextAlignLeading, fyne.TextStyle{Italic: true})
-		emptyLineups.Wrapping = fyne.TextWrapWord
+		emptyLineups := newSubtleLabel("No saved lineups yet. Tune in to multiple streams, set their Left/Right stereo pan, and click Save Active Streams as Lineup.")
 		mw.lineupsBox.Add(emptyLineups)
 	} else {
 		for _, l := range cfg.Lineups {
@@ -958,7 +1039,8 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 				})
 				mw.refreshMixerAndLibrary()
 			})
-			row := container.NewBorder(nil, nil, nil, container.NewHBox(launchBtn, delBtn), lbl)
+			delBtn.Importance = widget.LowImportance
+			row := insetPad(2, 2, 2, 2, container.NewBorder(nil, nil, nil, container.NewHBox(launchBtn, delBtn), lbl))
 			mw.lineupsBox.Add(row)
 		}
 	}
@@ -967,19 +1049,26 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 
 func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 	slotID := st.Config.SlotID()
-	statusBadge := "[OFFLINE]"
+	statusLabel := "OFFLINE"
+	badgeBg := color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF}
+	badgeFg := color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF}
 	switch st.Status {
 	case "connected":
-		statusBadge = "[LIVE]"
+		statusLabel = "LIVE"
+		badgeBg = color.NRGBA{R: 0x06, G: 0x4E, B: 0x3B, A: 0xFF}
+		badgeFg = color.NRGBA{R: 0x6E, G: 0xE7, B: 0xB7, A: 0xFF}
 	case "waiting", "connecting":
-		statusBadge = "[WAITING]"
+		statusLabel = "WAIT"
+		badgeBg = color.NRGBA{R: 0x78, G: 0x35, B: 0x0F, A: 0xFF}
+		badgeFg = color.NRGBA{R: 0xFD, G: 0xE6, B: 0x8A, A: 0xFF}
 	}
+	statusPill := newPillBadge(statusLabel, badgeBg, badgeFg)
 
 	platIcon := canvas.NewImageFromResource(assets.PlatformIcon(st.Config.Platform))
 	platIcon.FillMode = canvas.ImageFillContain
 	platIcon.SetMinSize(fyne.NewSize(18, 18))
 
-	var leadingIcon fyne.CanvasObject = platIcon
+	var leadingIcon fyne.CanvasObject = container.NewCenter(platIcon)
 	if st.Status == "connected" && st.StreamCount > 1 {
 		countCircle := canvas.NewCircle(color.NRGBA{R: 0x22, G: 0xC5, B: 0x5E, A: 0xFF})
 		countTxt := canvas.NewText(strconv.Itoa(st.StreamCount), color.NRGBA{R: 0x0F, G: 0x17, B: 0x2A, A: 0xFF})
@@ -990,11 +1079,12 @@ func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 			fyne.NewSize(15, 15),
 			container.NewStack(countCircle, container.NewCenter(countTxt)),
 		)
-		leadingIcon = container.NewHBox(platIcon, container.NewCenter(countBadge))
+		leadingIcon = container.NewHBox(container.NewCenter(platIcon), container.NewCenter(countBadge))
 	}
+	leftIdentity := container.NewHBox(leadingIcon, container.NewCenter(statusPill))
 
 	titleLbl := widget.NewLabelWithStyle(
-		fmt.Sprintf("%s %s", statusBadge, st.Config.EffectiveLabel()),
+		st.Config.EffectiveLabel(),
 		fyne.TextAlignLeading,
 		fyne.TextStyle{Bold: true},
 	)
@@ -1022,7 +1112,7 @@ func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 		}
 	})
 
-	saveBtn := mw.newTipBtn("Save", theme.DocumentSaveIcon(), "Bookmark "+st.Config.EffectiveLabel()+" to Saved Streamers", func() {
+	saveBtn := mw.newTipBtn("", theme.DocumentSaveIcon(), "Bookmark "+st.Config.EffectiveLabel()+" to Saved Streamers", func() {
 		_ = mw.Session.UpdateConfig(func(c *config.Config) {
 			c.AddOrUpdateSavedStreamer(config.SavedStreamer{
 				ID:          strings.ToLower(st.Config.EffectiveLabel()),
@@ -1032,13 +1122,47 @@ func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 		})
 		mw.refreshMixerAndLibrary()
 	})
+	saveBtn.Importance = widget.MediumImportance
 
 	discBtn := mw.newTipBtn("", theme.CancelIcon(), "Disconnect and remove "+st.Config.EffectiveLabel(), func() {
 		_ = mw.Session.RemoveSlot(slotID)
 	})
-	discBtn.Importance = widget.DangerImportance
+	discBtn.Importance = widget.LowImportance
 
-	headerRow := container.NewBorder(nil, nil, leadingIcon, container.NewHBox(muteBtn, saveBtn, discBtn), titleLbl)
+	filterOptions := []string{
+		"Global",
+		"All Chat",
+		"Subs / VIPs",
+		"Mods / @You",
+	}
+	filterSel := widget.NewSelect(filterOptions, nil)
+	switch st.Config.CrowdFilter {
+	case config.FilterAll:
+		filterSel.SetSelected("All Chat")
+	case config.FilterSubsVIPsMods:
+		filterSel.SetSelected("Subs / VIPs")
+	case config.FilterModsStreamerMentions:
+		filterSel.SetSelected("Mods / @You")
+	default:
+		filterSel.SetSelected("Global")
+	}
+	filterSel.OnChanged = func(choice string) {
+		mode := ""
+		switch choice {
+		case "All Chat":
+			mode = config.FilterAll
+		case "Subs / VIPs":
+			mode = config.FilterSubsVIPsMods
+		case "Mods / @You":
+			mode = config.FilterModsStreamerMentions
+		}
+		mw.Session.UpdateSlot(slotID, func(sc *config.StreamSlotConfig) {
+			sc.CrowdFilter = mode
+		})
+	}
+	filterWrap := newMinWidth(max(float32(118), theme.TextSize()*8.5), filterSel)
+
+	headerRow := container.NewBorder(nil, nil, leftIdentity, container.NewHBox(filterWrap, muteBtn, saveBtn, discBtn), titleLbl)
 
 	// Volume & Stereo Pan controls
 	volLbl := widget.NewLabel(fmt.Sprintf("Vol: %.0f%%", st.Config.Volume*100))
@@ -1068,52 +1192,14 @@ func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 	panCBtn := mw.newTipBtn("C", nil, "Center stream audio (Both ears)", func() { panSld.SetValue(0) })
 	panRBtn := mw.newTipBtn("R", nil, "Pan stream audio 75% Right", func() { panSld.SetValue(75) })
 
-	mixerRow := container.NewGridWithColumns(2,
-		container.NewBorder(nil, nil, volLbl, nil, volSld),
-		container.NewBorder(nil, nil, panLbl, container.NewHBox(panLBtn, panCBtn, panRBtn), panSld),
-	)
+	volBox := container.NewBorder(nil, nil, volLbl, nil, volSld)
+	panBox := container.NewBorder(nil, nil, panLbl, container.NewHBox(panLBtn, panCBtn, panRBtn), panSld)
+	mixerRow := newWeightedTwoCol(0.42, 12, volBox, panBox)
 
-	// Crowd Filter selector
-	filterOptions := []string{
-		"Inherit Global",
-		"All Chatters",
-		"Subs + VIPs + Mods",
-		"Mods + Streamer + @Mentions",
-	}
-	filterSel := widget.NewSelect(filterOptions, nil)
-	switch st.Config.CrowdFilter {
-	case config.FilterAll:
-		filterSel.SetSelected("All Chatters")
-	case config.FilterSubsVIPsMods:
-		filterSel.SetSelected("Subs + VIPs + Mods")
-	case config.FilterModsStreamerMentions:
-		filterSel.SetSelected("Mods + Streamer + @Mentions")
-	default:
-		filterSel.SetSelected("Inherit Global")
-	}
-	filterSel.OnChanged = func(choice string) {
-		mode := ""
-		switch choice {
-		case "All Chatters":
-			mode = config.FilterAll
-		case "Subs + VIPs + Mods":
-			mode = config.FilterSubsVIPsMods
-		case "Mods + Streamer + @Mentions":
-			mode = config.FilterModsStreamerMentions
-		}
-		mw.Session.UpdateSlot(slotID, func(sc *config.StreamSlotConfig) {
-			sc.CrowdFilter = mode
-		})
-	}
-
-	filterRow := container.NewBorder(nil, nil, widget.NewLabel("Crowd Filter:"), nil, filterSel)
-
-	return container.NewVBox(
+	return newSurfaceCard(container.NewVBox(
 		headerRow,
 		mixerRow,
-		filterRow,
-		widget.NewSeparator(),
-	)
+	), false)
 }
 
 func (mw *MainWindow) refreshLog() {
@@ -1132,6 +1218,15 @@ func (mw *MainWindow) refreshLog() {
 func (mw *MainWindow) triggerTogglePanic() {
 	panicked := mw.Session.TogglePanic()
 	mw.syncPanicUI(panicked)
+}
+
+func (mw *MainWindow) setStatusBannerText(text string) {
+	if mw.nowSpeakingLbl != nil {
+		mw.nowSpeakingLbl.SetText(text)
+	}
+	if mw.miniNowSpeakingLbl != nil {
+		mw.miniNowSpeakingLbl.SetText(text)
+	}
 }
 
 func (mw *MainWindow) syncPanicUI(panicked bool) {
@@ -1170,10 +1265,10 @@ func (mw *MainWindow) syncPanicUI(panicked bool) {
 	}
 	if panicked {
 		mw.lastStatusText = fmt.Sprintf("🚨 PANIC MUTE ACTIVE — Speech halted & queue cleared. Click Unmute or press %s / Esc to resume.", hk)
-		mw.nowSpeakingLbl.SetText(mw.lastStatusText)
+		mw.setStatusBannerText(mw.lastStatusText)
 	} else {
 		mw.lastStatusText = "Idle — Listening for chat..."
-		mw.nowSpeakingLbl.SetText(mw.lastStatusText)
+		mw.setStatusBannerText(mw.lastStatusText)
 	}
 }
 
@@ -1191,11 +1286,11 @@ func (mw *MainWindow) updateNowSpeaking(entry *listener.LogEntry) {
 		} else {
 			mw.lastStatusText = "Idle — Listening for chat..."
 		}
-		mw.nowSpeakingLbl.SetText(mw.lastStatusText)
+		mw.setStatusBannerText(mw.lastStatusText)
 		return
 	}
-	mw.lastStatusText = fmt.Sprintf("Speaking [%s %s] %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.UserName, entry.Text)
-	mw.nowSpeakingLbl.SetText(mw.lastStatusText)
+	mw.lastStatusText = fmt.Sprintf("%s (%s) · %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.UserName, entry.Text)
+	mw.setStatusBannerText(mw.lastStatusText)
 }
 
 func (mw *MainWindow) registerHotkeys(hk config.HotkeyConfig) {
@@ -1296,7 +1391,8 @@ func (mw *MainWindow) showSavedStreamerDialog(existing *config.SavedStreamer) {
 				rows = slices.Delete(rows, idx, idx+1)
 				rebuildRows()
 			})
-			row.rowObj = container.NewBorder(nil, nil, row.platSel, delBtn, row.chanEntry)
+			delBtn.Importance = widget.MediumImportance
+			row.rowObj = insetPad(2, 12, 2, 0, container.NewBorder(nil, nil, row.platSel, delBtn, row.chanEntry))
 			rowsBox.Add(row.rowObj)
 		}
 		rowsBox.Refresh()
@@ -1323,20 +1419,22 @@ func (mw *MainWindow) showSavedStreamerDialog(existing *config.SavedStreamer) {
 		addRow("twitch", "")
 	}
 
-	addPlatformBtn := mw.newTipBtn("+ Add Another Platform", theme.ContentAddIcon(), "Add another streaming service for this creator (e.g. YouTube + Twitch)", func() {
+	addPlatformBtn := mw.newTipBtn("Add Another Platform", theme.ContentAddIcon(), "Add another streaming service for this creator (e.g. YouTube + Twitch)", func() {
 		addRow("youtube", "")
 	})
+	addPlatformBtn.Importance = widget.MediumImportance
 
 	rowsScroll := container.NewVScroll(rowsBox)
-	rowsScroll.SetMinSize(fyne.NewSize(460, 150))
+	rowsScroll.SetMinSize(fyne.NewSize(460, 96))
 
 	content := container.NewVBox(
 		widget.NewLabelWithStyle("Display Name / Nickname (Optional):", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		nameEntry,
 		widget.NewSeparator(),
 		widget.NewLabelWithStyle("Platform & Channel Name(s):", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		newSubtleLabel("Enter a channel handle, YouTube @handle, or paste a full stream URL."),
 		rowsScroll,
-		addPlatformBtn,
+		container.NewHBox(addPlatformBtn),
 	)
 
 	title := "Add Saved Streamer"
@@ -1387,7 +1485,7 @@ func (mw *MainWindow) showSavedStreamerDialog(existing *config.SavedStreamer) {
 		})
 		mw.refreshMixerAndLibrary()
 	}, mw.Window)
-	d.Resize(fyne.NewSize(520, 390))
+	d.Resize(fyne.NewSize(520, 310))
 	d.Show()
 }
 
@@ -1484,51 +1582,61 @@ func formatPanBadge(pan float64) string {
 	}
 }
 
-func formatLogBadge(entry listener.LogEntry) string {
+func applyLogStatusBadge(badge *pillBadgeWidget, accent *canvas.Rectangle, entry listener.LogEntry) {
+	accentCol := color.Color(color.Transparent)
 	switch entry.Status {
 	case listener.StatusSpeaking:
-		return "[SPEAKING]"
+		badge.SetPill("SPEAKING", color.NRGBA{R: 0x04, G: 0x78, B: 0x57, A: 0xFF}, color.NRGBA{R: 0xEC, G: 0xFD, B: 0xF5, A: 0xFF})
+		accentCol = colorEmeraldFocus
 	case listener.StatusQueued:
-		return "[QUEUED]"
+		badge.SetPill("QUEUED", color.NRGBA{R: 0x1E, G: 0x3A, B: 0x5F, A: 0xFF}, color.NRGBA{R: 0x93, G: 0xC5, B: 0xFD, A: 0xFF})
 	case listener.StatusSpoken:
 		if entry.IsMention {
-			return "[@MENTION]"
+			badge.SetPill("MENTION", color.NRGBA{R: 0x06, G: 0x5F, B: 0x46, A: 0xFF}, color.NRGBA{R: 0xA7, G: 0xF3, B: 0xD0, A: 0xFF})
+			accentCol = colorEmeraldFocus
+		} else {
+			badge.SetDot(colorEmeraldFocus)
 		}
-		return "[OK]"
 	case listener.StatusSkipped:
-		return formatSkipReason(entry.SkipReason)
+		if entry.SkipReason == "own_message" {
+			badge.SetPill("YOU", color.NRGBA{R: 0x31, G: 0x2E, B: 0x81, A: 0xFF}, color.NRGBA{R: 0xC7, G: 0xD2, B: 0xFE, A: 0xFF})
+			accentCol = color.NRGBA{R: 0x81, G: 0x8C, B: 0xF8, A: 0xFF}
+		} else {
+			badge.SetPill(formatSkipBadgeLabel(entry.SkipReason), color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF}, color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF})
+		}
 	default:
-		return "[CHAT]"
+		badge.SetPill("CHAT", color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF}, color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF})
+	}
+	if accent != nil {
+		accent.FillColor = accentCol
+		accent.Refresh()
 	}
 }
 
-func formatSkipReason(reason string) string {
+func formatSkipBadgeLabel(reason string) string {
 	switch reason {
 	case "own_message":
-		return "[YOU]"
+		return "YOU"
 	case "empty_message":
-		return "[SKIP: Emote]"
+		return "EMOTE"
 	case "short_hype_spam":
-		return "[SKIP: Spam]"
+		return "SPAM"
 	case "slot_muted":
-		return "[SKIP: Muted]"
+		return "MUTED"
 	case "panic_muted":
-		return "[SKIP: Panic]"
+		return "PANIC"
 	case "muted_chatter":
-		return "[SKIP: Ignored]"
+		return "IGNORED"
 	case "chatter_cooldown":
-		return "[SKIP: Cooldown]"
+		return "COOLDOWN"
 	case "global_pacing":
-		return "[SKIP: Pacing]"
+		return "PACING"
 	case "queue_cleared":
-		return "[SKIP: Cleared]"
+		return "CLEARED"
 	case "stale_ttl":
-		return "[SKIP: Stale]"
+		return "STALE"
 	default:
-		if reason != "" {
-			return "[SKIP]"
-		}
-		return "[SKIP]"
+		return "SKIP"
 	}
 }
 

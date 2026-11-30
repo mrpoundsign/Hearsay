@@ -38,9 +38,12 @@ func TestGenerateDocShots(t *testing.T) {
 	seedDocShotModels(t, kokoroDir)
 
 	prevResolveModelDir := resolveModelDir
+	prevFormatModelDirDisplay := formatModelDirDisplay
 	resolveModelDir = func() string { return kokoroDir }
+	formatModelDirDisplay = func(string) string { return `%LOCALAPPDATA%\TownCrier\models\kokoro-en` }
 	t.Cleanup(func() {
 		resolveModelDir = prevResolveModelDir
+		formatModelDirDisplay = prevFormatModelDirDisplay
 	})
 
 	store := config.NewMemoryStore()
@@ -137,7 +140,7 @@ func TestGenerateDocShots(t *testing.T) {
 	clearOverlays(mw.Window)
 
 	// 7. In-App Update Available Dialog (1280x800)
-	mw.updateBtn.SetText("⬆ Update v0.0.8")
+	mw.updateBtn.SetText("Update v0.0.8")
 	mw.updateBtn.Show()
 	sampleRelease := &updater.ReleaseInfo{
 		TagName:     "v0.0.8",

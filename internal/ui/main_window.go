@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -82,11 +83,17 @@ type MainWindow struct {
 	masterVolLbl *widget.Label
 	speedSld     *widget.Slider
 	speedLbl     *widget.Label
-	pauseBtn     *TooltipButton
-	skipBtn      *TooltipButton
-	replayBtn    *TooltipButton
-	clearBtn     *TooltipButton
-	logList      *widget.List
+	pauseBtn       *TooltipButton
+	skipBtn        *TooltipButton
+	replayBtn      *TooltipButton
+	clearBtn       *TooltipButton
+	logList        *widget.List
+	logListWrap    *widthAwareBox
+	logLayoutMu    sync.Mutex
+	measureMsgLbl  *widget.Label
+	logHeightCache map[logHeightKey]float32
+	lastLogWidth   float32
+	lastLogHeights map[widget.ListItemID]float32
 
 	// Root containers for full mode vs mini-player mode
 	fullRoot fyne.CanvasObject
@@ -201,6 +208,7 @@ func (mw *MainWindow) startStartupUpdateCheck() {
 func (mw *MainWindow) buildUI(cfg *config.Config) {
 	// 1. Top Header & Quick Controls Bar
 	mw.activeBadgeLbl = widget.NewLabelWithStyle("Hearsay — 0 Active Streams", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	mw.activeBadgeLbl.Truncation = fyne.TextTruncateEllipsis
 	mw.lastStatusText = "Idle — Listening for chat..."
 	mw.nowSpeakingLbl = widget.NewLabelWithStyle(mw.lastStatusText, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	mw.nowSpeakingLbl.Truncation = fyne.TextTruncateEllipsis
@@ -343,7 +351,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 
 	headerActionsRow := container.NewBorder(
 		nil, nil,
-		mw.activeBadgeLbl,
+		nil,
 		container.NewHBox(
 			displayBtn,
 			mw.highContrastCk,
@@ -354,7 +362,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 			newHSpacer(4),
 			mw.panicBtn,
 		),
-		nil,
+		mw.activeBadgeLbl,
 	)
 	nowSpeakingBanner := newCompactSurfaceCard(
 		container.NewBorder(nil, nil, newStatusDot(colorEmeraldFocus, 9), nil, mw.nowSpeakingLbl),
@@ -454,6 +462,9 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 	// 3. Right Pane — Transport & Unified Live Log (compact min-width so HSplit is freely resizable)
 	mw.buildTransportWidgets(cfg)
 	mw.buildLiveLogWidget()
+	mw.logListWrap = newWidthAwareBox(mw.logList, func(w float32) {
+		mw.syncLogHeights(w)
+	})
 
 	logHeader := widget.NewLabelWithStyle("Unified Live Log", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	logHeader.Truncation = fyne.TextTruncateEllipsis
@@ -490,7 +501,7 @@ func (mw *MainWindow) buildUI(cfg *config.Config) {
 			widget.NewSeparator(),
 		),
 		nil, nil, nil,
-		mw.logList,
+		mw.logListWrap,
 	))
 
 	mainSplit := container.NewHSplit(insetPad(0, 6, 0, 0, mw.leftSplit), rightPane)
@@ -709,8 +720,7 @@ func newLogRowWidget(mw *MainWindow) *logRowWidget {
 		container.NewCenter(chanImg),
 		panPill,
 		chanLbl,
-		newHSpacer(8),
-		userLbl,
+		newHSpacer(4),
 	)
 
 	replayBtn := mw.newTipBtn("", theme.MediaReplayIcon(), "Replay this message aloud", nil)
@@ -719,12 +729,12 @@ func newLogRowWidget(mw *MainWindow) *logRowWidget {
 	moreBtn.Importance = widget.LowImportance
 	actions := container.NewHBox(replayBtn, newHSpacer(2), moreBtn)
 
-	topRow := container.NewBorder(nil, nil, prefixBox, actions, nil)
+	topRow := container.NewBorder(nil, nil, prefixBox, actions, userLbl)
 
 	msgLbl := widget.NewLabel("Message template")
 	msgLbl.Wrapping = fyne.TextWrapWord
 
-	body := newTightVBox(0, topRow, msgLbl)
+	body := newTopAndFill(2, topRow, msgLbl)
 	root := container.NewBorder(nil, nil, accentBar, nil, insetPad(2, 16, 2, 8, body))
 
 	rw := &logRowWidget{
@@ -800,17 +810,25 @@ func (mw *MainWindow) buildLiveLogWidget() {
 				rw.chanLbl.Refresh()
 			}
 
+			displayName := entry.EffectiveDisplayName()
+			handle := entry.ProfileHandle()
+
 			colHex := entry.UserColor
 			if colHex == "" {
-				colHex = listener.ResolveChatterColorHex(entry.Platform, entry.UserName, "")
+				colHex = listener.ResolveChatterColorHex(entry.Platform, displayName, "")
 			}
 			rawCol := ParseHexColor(colHex, color.NRGBA{R: 0x38, G: 0xBD, B: 0xF8, A: 0xFF})
 			userCol := ensureReadableOnDark(rawCol, highContrast)
-			profURL := listener.ProfileURL(entry.Platform, entry.UserName, entry.UserID)
+			profURL := listener.ProfileURL(entry.Platform, handle, entry.UserID)
 			var onUserTap func()
-			tip := fmt.Sprintf("Chatter: @%s (%s)", entry.UserName, entry.Platform)
+			tip := fmt.Sprintf("Chatter: %s (%s)", displayName, entry.Platform)
 			if profURL != "" {
-				tip = fmt.Sprintf("Open @%s profile in browser: %s", entry.UserName, profURL)
+				cleanHandle := strings.TrimPrefix(handle, "@")
+				if displayName != "" && !strings.EqualFold(displayName, cleanHandle) {
+					tip = fmt.Sprintf("Open %s (@%s) profile in browser: %s", displayName, cleanHandle, profURL)
+				} else {
+					tip = fmt.Sprintf("Open @%s profile in browser: %s", cleanHandle, profURL)
+				}
 				onUserTap = func() {
 					if u, err := url.Parse(profURL); err == nil {
 						_ = mw.App.OpenURL(u)
@@ -820,7 +838,7 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			if streamTip := formatHearsayStreamTooltip(entry); streamTip != "" {
 				tip += "\n" + streamTip
 			}
-			rw.userLbl.SetChatter(entry.UserName+":", userCol, tip, onUserTap)
+			rw.userLbl.SetChatter(displayName+":", userCol, tip, onUserTap)
 
 			rw.msgLbl.SetText(entry.Text)
 
@@ -829,28 +847,15 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			rw.topRow.Refresh()
 			rw.body.Refresh()
 			rw.root.Refresh()
-			rw.Refresh()
-
-			// Compute dynamic word-wrapped row height across full row width so multi-line messages never clip.
-			listWidth := mw.logList.Size().Width
-			if listWidth <= 0 {
-				listWidth = 480
-			}
-			availMsgWidth := max(float32(160), listWidth-34)
-			rw.msgLbl.Resize(fyne.NewSize(availMsgWidth, rw.msgLbl.MinSize().Height))
-			topH := max(rw.replayBtn.MinSize().Height, rw.userLbl.MinSize().Height)
-			rowHeight := max(float32(46), topH+rw.msgLbl.MinSize().Height+6)
-			mw.logList.SetItemHeight(id, rowHeight)
 
 			entryID := entry.ID
-			chatter := entry.UserName
 			entryCopy := entry
-			rw.replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", chatter))
+			rw.replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", displayName))
 			rw.replayBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
 				mw.Session.ReplayEntry(entryID)
 			}
-			rw.moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", chatter))
+			rw.moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", displayName))
 			rw.moreBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
 				mw.showChatterActionsMenu(rw.moreBtn, entryCopy)
@@ -863,9 +868,10 @@ func (mw *MainWindow) showChatterActionsMenu(anchor fyne.CanvasObject, entry lis
 	if mw.Window == nil || mw.Window.Canvas() == nil {
 		return
 	}
-	chatter := entry.UserName
+	displayName := entry.EffectiveDisplayName()
+	handle := entry.ProfileHandle()
 	var menuItems []*fyne.MenuItem
-	profURL := listener.ProfileURL(entry.Platform, chatter, entry.UserID)
+	profURL := listener.ProfileURL(entry.Platform, handle, entry.UserID)
 	if profURL != "" {
 		platName := entry.Platform
 		if platName == "" {
@@ -878,15 +884,15 @@ func (mw *MainWindow) showChatterActionsMenu(anchor fyne.CanvasObject, entry lis
 		}))
 		menuItems = append(menuItems, fyne.NewMenuItemSeparator())
 	}
-	vipItem := fyne.NewMenuItem("Toggle Priority VIP / Friend ("+chatter+")", func() {
-		mw.Session.TogglePriorityFriend(chatter)
+	vipItem := fyne.NewMenuItem("Toggle Priority VIP / Friend ("+displayName+")", func() {
+		mw.Session.TogglePriorityFriend(handle)
 		mw.refreshLog()
 	})
-	voiceItem := fyne.NewMenuItem("Assign Neural Voice to "+chatter+"…", func() {
-		mw.showAssignVoiceDialog(chatter)
+	voiceItem := fyne.NewMenuItem("Assign Neural Voice to "+displayName+"…", func() {
+		mw.showAssignVoiceDialog(handle)
 	})
-	muteItem := fyne.NewMenuItem("Mute / Ignore "+chatter, func() {
-		mw.Session.MuteChatter(chatter)
+	muteItem := fyne.NewMenuItem("Mute / Ignore "+displayName, func() {
+		mw.Session.MuteChatter(handle)
 		mw.refreshLog()
 	})
 	menuItems = append(menuItems, vipItem, voiceItem, fyne.NewMenuItemSeparator(), muteItem)
@@ -952,15 +958,13 @@ func (mw *MainWindow) buildMiniPlayerRoot() fyne.CanvasObject {
 	return insetPad(8, 10, 8, 10, container.NewBorder(
 		container.NewVBox(topBar, miniBanner, widget.NewSeparator()),
 		nil, nil, nil,
-		mw.logList,
+		mw.logListWrap,
 	))
 }
 
 // ToggleMiniMode switches the window between the Full Radio Deck and the compact Always-on-Top Mini Player.
 func (mw *MainWindow) ToggleMiniMode() {
 	mw.uiMu.Lock()
-	defer mw.uiMu.Unlock()
-
 	mw.mu.Lock()
 	mw.isMiniMode = !mw.isMiniMode
 	mini := mw.isMiniMode
@@ -969,10 +973,15 @@ func (mw *MainWindow) ToggleMiniMode() {
 	if mini {
 		mw.Window.SetContent(mw.miniRoot)
 		mw.Window.Resize(fyne.NewSize(500, 415))
+		mw.syncLogHeights(480)
 	} else {
 		mw.Window.SetContent(mw.fullRoot)
 		mw.Window.Resize(fyne.NewSize(1180, 740))
+		mw.syncLogHeights(580)
 	}
+	mw.uiMu.Unlock()
+
+	mw.refreshLog()
 }
 
 // IsMiniMode reports whether the window is currently in compact Mini Player mode.
@@ -1295,6 +1304,90 @@ func (mw *MainWindow) buildSlotCard(st listener.SlotState) fyne.CanvasObject {
 	), false)
 }
 
+type logHeightKey struct {
+	text           string
+	widthBucket    int
+	textSizeTenths int
+}
+
+func logMessageContentWidth(listWidth float32) float32 {
+	overhead := float32(3+8+16+10) + 3*theme.Padding() + theme.ScrollBarSize()
+	return max(float32(120), listWidth-overhead)
+}
+
+func (mw *MainWindow) measureLogRowHeight(text string, listWidth float32) float32 {
+	msgW := logMessageContentWidth(listWidth)
+	curTextSize := theme.TextSize()
+	key := logHeightKey{
+		text:           text,
+		widthBucket:    int(msgW / 4),
+		textSizeTenths: int(math.Round(float64(curTextSize * 10))),
+	}
+
+	mw.logLayoutMu.Lock()
+	defer mw.logLayoutMu.Unlock()
+
+	if mw.logHeightCache == nil {
+		mw.logHeightCache = make(map[logHeightKey]float32, 64)
+	}
+	if h, ok := mw.logHeightCache[key]; ok {
+		return h
+	}
+
+	if mw.measureMsgLbl == nil {
+		mw.measureMsgLbl = widget.NewLabel("")
+		mw.measureMsgLbl.Wrapping = fyne.TextWrapWord
+		_ = mw.measureMsgLbl.CreateRenderer()
+	}
+	mw.measureMsgLbl.SetText(text)
+	mw.measureMsgLbl.Refresh()
+	mw.measureMsgLbl.Resize(fyne.NewSize(msgW, 1))
+	msgH := mw.measureMsgLbl.MinSize().Height
+
+	topH := max(theme.IconInlineSize()+2*theme.InnerPadding(), curTextSize+2*theme.InnerPadding()) + 4
+	rowH := max(float32(48), topH+2+msgH+8)
+
+	if len(mw.logHeightCache) > 1000 {
+		clear(mw.logHeightCache)
+	}
+	mw.logHeightCache[key] = rowH
+	return rowH
+}
+
+func (mw *MainWindow) syncLogHeights(listWidth float32) {
+	if mw.logList == nil {
+		return
+	}
+	if listWidth <= 0 {
+		mw.logLayoutMu.Lock()
+		listWidth = mw.lastLogWidth
+		mw.logLayoutMu.Unlock()
+	}
+	if listWidth <= 0 {
+		listWidth = mw.logList.Size().Width
+	}
+	if listWidth <= 0 {
+		listWidth = 480
+	}
+
+	mw.mu.Lock()
+	entries := slices.Clone(mw.logEntries)
+	mw.mu.Unlock()
+
+	heights := make(map[widget.ListItemID]float32, len(entries))
+	for id := range len(entries) {
+		entry := entries[len(entries)-1-id]
+		h := mw.measureLogRowHeight(entry.Text, listWidth)
+		heights[id] = h
+		mw.logList.SetItemHeight(id, h)
+	}
+
+	mw.logLayoutMu.Lock()
+	mw.lastLogWidth = listWidth
+	mw.lastLogHeights = heights
+	mw.logLayoutMu.Unlock()
+}
+
 func (mw *MainWindow) refreshLog() {
 	mw.uiMu.Lock()
 	defer mw.uiMu.Unlock()
@@ -1304,6 +1397,7 @@ func (mw *MainWindow) refreshLog() {
 	mw.logEntries = slices.Clone(entries)
 	mw.mu.Unlock()
 	if mw.logList != nil {
+		mw.syncLogHeights(mw.logList.Size().Width)
 		mw.logList.Refresh()
 	}
 }
@@ -1313,12 +1407,23 @@ func (mw *MainWindow) triggerTogglePanic() {
 	mw.syncPanicUI(panicked)
 }
 
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…"
+}
+
 func (mw *MainWindow) setStatusBannerText(text string) {
 	if mw.nowSpeakingLbl != nil {
 		mw.nowSpeakingLbl.SetText(text)
 	}
 	if mw.miniNowSpeakingLbl != nil {
-		mw.miniNowSpeakingLbl.SetText(text)
+		mw.miniNowSpeakingLbl.SetText(truncateRunes(text, 115))
 	}
 }
 
@@ -1382,7 +1487,7 @@ func (mw *MainWindow) updateNowSpeaking(entry *listener.LogEntry) {
 		mw.setStatusBannerText(mw.lastStatusText)
 		return
 	}
-	mw.lastStatusText = fmt.Sprintf("%s (%s) · %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.UserName, entry.Text)
+	mw.lastStatusText = fmt.Sprintf("%s (%s) · %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.EffectiveDisplayName(), entry.Text)
 	mw.setStatusBannerText(mw.lastStatusText)
 }
 

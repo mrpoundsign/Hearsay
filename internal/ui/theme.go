@@ -10,7 +10,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags.
-var AppVersion = "v0.0.8"
+var AppVersion = "v0.1.0"
 
 // UI scale mode constants and display labels.
 const (

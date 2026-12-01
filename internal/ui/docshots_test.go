@@ -140,21 +140,21 @@ func TestGenerateDocShots(t *testing.T) {
 	clearOverlays(mw.Window)
 
 	// 7. In-App Update Available Dialog (1280x800)
-	mw.updateBtn.SetText("Update v0.0.8")
+	mw.updateBtn.SetText("Update v0.1.1")
 	mw.updateBtn.Show()
 	sampleRelease := &updater.ReleaseInfo{
-		TagName:     "v0.0.8",
-		Version:     "0.0.8",
-		Name:        "Hearsay v0.0.8",
+		TagName:     "v0.1.1",
+		Version:     "0.1.1",
+		Name:        "Hearsay v0.1.1",
 		PublishedAt: time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC),
-		Body: "### What's New in Hearsay v0.0.8\n\n" +
+		Body: "### What's New in Hearsay v0.1.1\n\n" +
 			"- **Multi-Stream Stereo Mixer:** Finer `L`/`C`/`R` panning presets and faster channel switching.\n" +
 			"- **Smart Gender Voice Matching:** Expanded offline first-name lexicon and curated voice pool filters.\n" +
 			"- **Accessibility:** Improved High-Contrast focus rings and compact Channel Avatar badges.",
 		Assets: []updater.Asset{
 			{
-				Name:               "Hearsay-v0.0.8-windows-amd64-setup.exe",
-				BrowserDownloadURL: "https://example.invalid/Hearsay-v0.0.8-windows-amd64-setup.exe",
+				Name:               "Hearsay-v0.1.1-windows-amd64-setup.exe",
+				BrowserDownloadURL: "https://example.invalid/Hearsay-v0.1.1-windows-amd64-setup.exe",
 				Size:               48 * 1024 * 1024,
 			},
 		},
@@ -184,6 +184,23 @@ func TestGenerateDocShots(t *testing.T) {
 	mw.refreshLog()
 	mw.updateNowSpeaking(&speakingEntry)
 	captureWindowPNG(t, mw.Window, filepath.Join(outDir, "mini-player.png"))
+
+	// Optional multi-scale long-chat stress shots (150% and 175%) when DOCSHOTS_STRESS_DIR is provided.
+	if stressDir := os.Getenv("DOCSHOTS_STRESS_DIR"); stressDir != "" {
+		mw.ToggleMiniMode()
+		mw.Window.Resize(fyne.NewSize(1280, 800))
+		mw.fontScaleSel.SetSelected("150%")
+		mw.refreshMixerAndLibrary()
+		mw.refreshLog()
+		mw.updateNowSpeaking(&speakingEntry)
+		captureWindowPNG(t, mw.Window, filepath.Join(stressDir, "150%-long-chat.png"))
+
+		mw.fontScaleSel.SetSelected("175%")
+		mw.refreshMixerAndLibrary()
+		mw.refreshLog()
+		mw.updateNowSpeaking(&speakingEntry)
+		captureWindowPNG(t, mw.Window, filepath.Join(stressDir, "175%-long-chat.png"))
+	}
 }
 
 func seedDocShotModels(t *testing.T, kokoroDir string) {
@@ -424,7 +441,7 @@ func seedDocShotChatEvents(sess *listener.Session) {
 				UserName:    "ModNova",
 				DisplayName: "ModNova",
 				Roles:       []string{"moderator"},
-				Text:        "Reminder: tournament bracket predictions close in 5 minutes!",
+				Text:        "Reminder: tournament bracket predictions close in 5 minutes! Check the pinned rules if you are switching between Left and Right co-stream chats tonight.",
 				Raw:         map[string]any{"sender": map[string]any{"identity": map[string]any{"color": "#FBBF24"}}},
 			},
 		},

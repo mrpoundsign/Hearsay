@@ -598,3 +598,141 @@ func TestSessionTranslationIgnorePhrases(t *testing.T) {
 		t.Fatalf("expected translated Spanish message in log, got %+v", logs)
 	}
 }
+
+func TestLogEntryPreservesTikTokHandleAndDisplayName(t *testing.T) {
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+
+	sess.SetConnectorFactory(func(_ string, _ func(ev *chat.Event), onStatus func(status string, detail string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "tiktok",
+		Channel:  "ttcreator",
+		Volume:   1.0,
+	})
+
+	sess.HandleInboundEvent("tiktok:ttcreator", &chat.Event{
+		Kind:        chat.EventKindMessage,
+		Platform:    "tiktok",
+		Channel:     "ttcreator",
+		UserID:      "7001234567890",
+		UserName:    "real.viewer_99",
+		DisplayName: "Sarah ✨",
+		Text:        "Hi from TikTok!",
+	})
+
+	sess.HandleInboundEvent("tiktok:ttcreator", &chat.Event{
+		Kind:        chat.EventKindMessage,
+		Platform:    "tiktok",
+		Channel:     "ttcreator",
+		UserID:      "7001234567891",
+		UserName:    "",
+		DisplayName: "Cool Viewer",
+		Text:        "Display name only fallback!",
+	})
+
+	logs := sess.LogSnapshot()
+	if len(logs) != 2 {
+		t.Fatalf("expected 2 log entries, got %d", len(logs))
+	}
+
+	first := logs[0]
+	if first.UserName != "real.viewer_99" {
+		t.Errorf("first.UserName = %q, want %q", first.UserName, "real.viewer_99")
+	}
+	if first.DisplayName != "Sarah ✨" {
+		t.Errorf("first.DisplayName = %q, want %q", first.DisplayName, "Sarah ✨")
+	}
+	if got := first.EffectiveDisplayName(); got != "Sarah ✨" {
+		t.Errorf("first.EffectiveDisplayName() = %q, want %q", got, "Sarah ✨")
+	}
+	if got := first.ProfileHandle(); got != "real.viewer_99" {
+		t.Errorf("first.ProfileHandle() = %q, want %q", got, "real.viewer_99")
+	}
+	if got := ProfileURL(first.Platform, first.ProfileHandle(), first.UserID); got != "https://www.tiktok.com/@real.viewer_99" {
+		t.Errorf("ProfileURL(first) = %q, want %q", got, "https://www.tiktok.com/@real.viewer_99")
+	}
+
+	second := logs[1]
+	if got := ProfileURL(second.Platform, second.ProfileHandle(), second.UserID); got != "" {
+		t.Errorf("ProfileURL(second) = %q, want empty string for display-name-only fallback", got)
+	}
+}
+
+func TestHandleInboundEvent_DropsSilentNoTextEventsFromLiveLog(t *testing.T) {
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+
+	sess.SetConnectorFactory(func(_ string, _ func(ev *chat.Event), onStatus func(status string, detail string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "tiktok",
+		Channel:  "ttcreator",
+		Volume:   1.0,
+	})
+
+	sess.HandleInboundEvent("tiktok:ttcreator", &chat.Event{
+		Kind:        chat.EventKindLike,
+		Platform:    "tiktok",
+		Channel:     "ttcreator",
+		UserID:      "700999",
+		UserName:    "neukenleven",
+		DisplayName: "\uFE0F",
+		Count:       15,
+	})
+	sess.HandleInboundEvent("tiktok:ttcreator", &chat.Event{
+		Kind:        chat.EventKindFollow,
+		Platform:    "tiktok",
+		Channel:     "ttcreator",
+		UserID:      "700998",
+		UserName:    "follower1",
+		DisplayName: "Follower One",
+	})
+
+	if logs := sess.LogSnapshot(); len(logs) != 0 {
+		t.Fatalf("expected silent no_text_event items not to pollute live log, got %d entries: %+v", len(logs), logs)
+	}
+}
+
+func TestHandleInboundEvent_InvisibleDisplayNameFallsBackToHandle(t *testing.T) {
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+
+	sess.SetConnectorFactory(func(_ string, _ func(ev *chat.Event), onStatus func(status string, detail string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "tiktok",
+		Channel:  "ttcreator",
+		Volume:   1.0,
+	})
+
+	sess.HandleInboundEvent("tiktok:ttcreator", &chat.Event{
+		Kind:        chat.EventKindMessage,
+		Platform:    "tiktok",
+		Channel:     "ttcreator",
+		UserID:      "700999",
+		UserName:    "neukenleven",
+		DisplayName: "\uFE0F",
+		Text:        "hello there",
+	})
+
+	logs := sess.LogSnapshot()
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log entry, got %d", len(logs))
+	}
+	if logs[0].DisplayName != "neukenleven" {
+		t.Errorf("DisplayName = %q, want %q", logs[0].DisplayName, "neukenleven")
+	}
+	if got := logs[0].EffectiveDisplayName(); got != "neukenleven" {
+		t.Errorf("EffectiveDisplayName() = %q, want %q", got, "neukenleven")
+	}
+}

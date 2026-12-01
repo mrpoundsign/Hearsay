@@ -230,6 +230,103 @@ func (l *tightVBoxLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	return fyne.NewSize(w, h)
 }
 
+type topAndFillLayout struct {
+	gap float32
+}
+
+func newTopAndFill(gap float32, top, fill fyne.CanvasObject) *fyne.Container {
+	return container.New(&topAndFillLayout{gap: gap}, top, fill)
+}
+
+func (l *topAndFillLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+	if len(objects) == 1 {
+		objects[0].Move(fyne.NewPos(0, 0))
+		objects[0].Resize(size)
+		return
+	}
+	topH := objects[0].MinSize().Height
+	objects[0].Move(fyne.NewPos(0, 0))
+	objects[0].Resize(fyne.NewSize(size.Width, topH))
+	y := topH + l.gap
+	objects[1].Move(fyne.NewPos(0, y))
+	objects[1].Resize(fyne.NewSize(size.Width, max(0, size.Height-y)))
+}
+
+func (l *topAndFillLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	if len(objects) == 0 {
+		return fyne.NewSize(0, 0)
+	}
+	if len(objects) == 1 {
+		return objects[0].MinSize()
+	}
+	m0 := objects[0].MinSize()
+	m1 := objects[1].MinSize()
+	return fyne.NewSize(max(m0.Width, m1.Width), m0.Height+l.gap+m1.Height)
+}
+
+// widthAwareBox wraps a child object and invokes onMetrics whenever its allocated width or theme text size changes.
+type widthAwareBox struct {
+	widget.BaseWidget
+	child        fyne.CanvasObject
+	onMetrics    func(width float32)
+	lastWidth    float32
+	lastTextSize float32
+}
+
+func newWidthAwareBox(child fyne.CanvasObject, onMetrics func(width float32)) *widthAwareBox {
+	w := &widthAwareBox{
+		child:     child,
+		onMetrics: onMetrics,
+	}
+	w.ExtendBaseWidget(w)
+	return w
+}
+
+func (w *widthAwareBox) CreateRenderer() fyne.WidgetRenderer {
+	return &widthAwareBoxRenderer{w: w}
+}
+
+type widthAwareBoxRenderer struct {
+	w *widthAwareBox
+}
+
+func (r *widthAwareBoxRenderer) Destroy() {}
+
+func (r *widthAwareBoxRenderer) Layout(size fyne.Size) {
+	r.w.child.Move(fyne.NewPos(0, 0))
+	r.w.child.Resize(size)
+	curText := theme.TextSize()
+	if size.Width > 0 && (math.Abs(float64(size.Width-r.w.lastWidth)) > 1.0 || math.Abs(float64(curText-r.w.lastTextSize)) > 0.1) {
+		r.w.lastWidth = size.Width
+		r.w.lastTextSize = curText
+		if r.w.onMetrics != nil {
+			r.w.onMetrics(size.Width)
+		}
+	}
+}
+
+func (r *widthAwareBoxRenderer) MinSize() fyne.Size {
+	return r.w.child.MinSize()
+}
+
+func (r *widthAwareBoxRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.w.child}
+}
+
+func (r *widthAwareBoxRenderer) Refresh() {
+	curText := theme.TextSize()
+	if r.w.lastWidth > 0 && math.Abs(float64(curText-r.w.lastTextSize)) > 0.1 {
+		r.w.lastTextSize = curText
+		if r.w.onMetrics != nil {
+			r.w.onMetrics(r.w.lastWidth)
+		}
+	}
+	r.w.child.Refresh()
+}
+
 func newPillBadge(label string, bg, fg color.Color) fyne.CanvasObject {
 	rect := canvas.NewRectangle(bg)
 	rect.CornerRadius = 5

@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	fyne.io/fyne/v2 v2.8.3
 	github.com/gempir/go-twitch-irc/v4 v4.4.1
-	github.com/mrpoundsign/TownCrier v0.4.1-0.20261201093219-5a754d81d316
+	github.com/mrpoundsign/TownCrier v0.4.1-0.20261201094908-f67a1e2c051f
 	github.com/mrpoundsign/appinstaller v0.2.0
 )
 
@@ -45,7 +45,7 @@ require (
 	github.com/k2-fsa/sherpa-onnx-go-windows v1.13.8 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/mattn/go-runewidth v0.0.24 // indirect
-	github.com/mrpoundsign/gotiktoklive v0.0.5-tc.2 // indirect
+	github.com/mrpoundsign/gotiktoklive v0.0.5-tc.3 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
 	github.com/nicksnyder/go-i18n/v2 v2.5.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect

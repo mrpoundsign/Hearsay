@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.8 — 2026-11-30
+
+### Added
+- **Removable Chip Lists & No-`@` Handles**: Replaced comma-separated text boxes across Settings with Add/Remove chip editors for **My Username(s)**, **Priority VIPs / Friends**, **Muted Chatters**, **Bot Command Prefixes**, and **Ignored Translation Phrases**; leading `@` prefixes are automatically stripped across all platforms.
+- **Ignored Translation Phrases**: Added support for custom never-translate patterns with array expansion (e.g., `(hi, hello) nana`) and stretched-letter elongation matching.
+- **Automated Docshots & Lightbox Gallery**: Added headless Fyne documentation screenshot generation and a GitHub Pages lightbox gallery (`docs/`).
+
+### Changed
+- **UI & Accessibility Polish**: Moved **UI Scale** and **Text Size** into a **Display** popover so **Now Speaking** gets a dedicated full-width bar; added platform color accents, aligned sliders, active Emerald Mint **L / C / R** buttons, and a `...` menu on Active Streams Mixer cards; elevated button contrast across dark & High-Contrast modes; added crisp pan pills alongside Channel Icons; wrapped the Mini Player ticker cleanly across 2 lines; and refined alignment/spacing across Settings and Permitted Chatter Voices.
+
+---
+
 ## v0.0.7 — 2026-11-27
 
 ### Changed

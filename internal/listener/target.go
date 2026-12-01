@@ -96,10 +96,10 @@ func parseStreamURL(rawURL string) (string, string, error) {
 			return "youtube", v, nil
 		}
 		if len(pathParts) >= 2 && (pathParts[0] == "live" || pathParts[0] == "watch" || pathParts[0] == "channel" || pathParts[0] == "c" || pathParts[0] == "user") {
-			return "youtube", pathParts[1], nil
+			return "youtube", cleanChannelIdentifier("youtube", pathParts[1]), nil
 		}
 		if len(pathParts) >= 1 {
-			return "youtube", pathParts[0], nil
+			return "youtube", cleanChannelIdentifier("youtube", pathParts[0]), nil
 		}
 		return "", "", errors.New("youtube URL does not contain a channel or video ID")
 
@@ -134,13 +134,8 @@ func normalizePlatformAlias(raw string) string {
 	}
 }
 
-func cleanChannelIdentifier(platform, raw string) string {
+func cleanChannelIdentifier(_ string, raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	trimmed = strings.Trim(trimmed, "/")
-	switch platform {
-	case "twitch", "kick", "tiktok":
-		return strings.TrimPrefix(trimmed, "@")
-	default:
-		return trimmed
-	}
+	return strings.TrimLeft(trimmed, "@")
 }

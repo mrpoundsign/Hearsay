@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -54,6 +55,9 @@ func TestFileStoreRoundTripAndLibraryManagement(t *testing.T) {
 	}
 	if len(loaded.SavedStreamers) != 1 || len(loaded.SavedStreamers[0].Channels) != 2 {
 		t.Fatalf("expected 1 saved streamer with 2 channels, got %+v", loaded.SavedStreamers)
+	}
+	if got := loaded.SavedStreamers[0].Channels[1].Channel; got != "MoCoMade" {
+		t.Fatalf("expected normalized YouTube channel without @, got %q", got)
 	}
 	if len(loaded.Lineups) != 1 || len(loaded.Lineups[0].Slots) != 2 {
 		t.Fatalf("expected 1 lineup with 2 slots, got %+v", loaded.Lineups)
@@ -156,5 +160,26 @@ func TestUpdateConfigDefaultsAndRoundTrip(t *testing.T) {
 	}
 	if reloaded.Update.SkippedVersion != "0.0.5" {
 		t.Errorf("expected SkippedVersion '0.0.5', got %q", reloaded.Update.SkippedVersion)
+	}
+}
+
+func TestTranslationIgnorePhrasesConfig(t *testing.T) {
+	loc := TestLocations(t.TempDir())
+	store, err := NewFileStore(loc)
+	if err != nil {
+		t.Fatalf("NewFileStore failed: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.Translation.IgnorePhrases = []string{"  (hi, hello) nana ", "", "(HI, HELLO) NANA", "nana"}
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatalf("Reload failed: %v", err)
+	}
+	want := []string{"(hi, hello) nana", "nana"}
+	if !slices.Equal(reloaded.Translation.IgnorePhrases, want) {
+		t.Fatalf("reloaded IgnorePhrases = %#v, want %#v", reloaded.Translation.IgnorePhrases, want)
 	}
 }

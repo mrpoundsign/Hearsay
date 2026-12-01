@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,12 +26,15 @@ func ShowHearsayUpdateDialog(parent fyne.Window, session *listener.Session, rel 
 	if parent == nil || rel == nil {
 		return
 	}
+	relCopy := *rel
+	relCopy.Body = stripLeadingWhatsNewHeading(rel.Body)
+
 	checker := NewHearsayUpdater()
 	updaterui.ShowUpdateDialog(updaterui.DialogConfig{
 		Parent:         parent,
 		AppName:        "Hearsay",
 		CurrentVersion: AppVersion,
-		Release:        rel,
+		Release:        &relCopy,
 		Checker:        checker,
 		OnSkipVersion: func(ver string) {
 			if session != nil {
@@ -90,4 +94,22 @@ func TriggerManualUpdateCheck(parent fyne.Window, session *listener.Session, onS
 			ShowHearsayUpdateDialog(parent, session, rel)
 		})
 	}()
+}
+
+func stripLeadingWhatsNewHeading(body string) string {
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) > 0 {
+		trimmed := strings.TrimSpace(lines[0])
+		if strings.HasPrefix(trimmed, "#") && strings.Contains(strings.ToLower(trimmed), "what's new") {
+			lines = lines[1:]
+			for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+				lines = lines[1:]
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }

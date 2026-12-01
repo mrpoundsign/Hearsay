@@ -92,9 +92,7 @@ func (mw *MainWindow) showTooltipForObject(obj fyne.CanvasObject, text string) {
 	if text == "" || mw.Window == nil {
 		return
 	}
-	if mw.nowSpeakingLbl != nil {
-		mw.nowSpeakingLbl.SetText("Tip: " + text)
-	}
+	mw.setStatusBannerText("Tip: " + text)
 	if mw.tooltipBubble == nil || mw.tooltipText == nil || mw.tooltipLayer == nil || obj == nil {
 		return
 	}
@@ -143,7 +141,7 @@ func (mw *MainWindow) hideTooltipForObject(obj fyne.CanvasObject) {
 		mw.tooltipBubble.Hide()
 	}
 	mw.activeTipOwner = nil
-	if mw.nowSpeakingLbl != nil && mw.lastStatusText != "" {
-		mw.nowSpeakingLbl.SetText(mw.lastStatusText)
+	if mw.lastStatusText != "" {
+		mw.setStatusBannerText(mw.lastStatusText)
 	}
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **Shared Core & TikTok Connector (`gotiktoklive v0.0.5-tc.3`)**:
+  - Upgraded the shared `TownCrier` core dependency and `gotiktoklive` to `v0.0.5-tc.3` for typed TikTok events (`EmoteChatEvent`, `SubNotifyEvent`, `BarrageEvent`), graceful client shutdown, and HTTP keep-alive connection reuse.
+
+### Fixed
+- **Multi-Line Live Log Wrapping & Scale Layout**:
+  - Added width- and text-size-aware row height measurement and caching (`widthAwareBox` / `topAndFillLayout`) in the Unified Live Log along with ellipsis fitting on clickable chatter names and header labels so wrapped messages and UI/text scaling no longer shift or clip rows.
+- **Separate Login Handle, Display Name & Validated TikTok Profile URLs**:
+  - Preserved platform login handles separately from viewer display names on `LogEntry` (for profile links, voice overrides, and replays) and delegated `ProfileURL` to `TownCrier/pkg/platform.ProfileURL` so TikTok profile links validate cleanly.
+- **Silent No-Text Events & Invisible Display-Name Fallback**:
+  - Dropped silent `no_text_event` entries with empty text from the Unified Live Log, and used `chat.HasVisibleText` so display names consisting only of invisible Unicode characters fall back to the viewer's username/handle.
+
+---
+
 ## v0.0.8 — 2026-11-30
 
 ### Added

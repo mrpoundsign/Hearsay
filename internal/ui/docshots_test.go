@@ -140,21 +140,21 @@ func TestGenerateDocShots(t *testing.T) {
 	clearOverlays(mw.Window)
 
 	// 7. In-App Update Available Dialog (1280x800)
-	mw.updateBtn.SetText("Update v0.0.8")
+	mw.updateBtn.SetText("Update v0.1.1")
 	mw.updateBtn.Show()
 	sampleRelease := &updater.ReleaseInfo{
-		TagName:     "v0.0.8",
-		Version:     "0.0.8",
-		Name:        "Hearsay v0.0.8",
+		TagName:     "v0.1.1",
+		Version:     "0.1.1",
+		Name:        "Hearsay v0.1.1",
 		PublishedAt: time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC),
-		Body: "### What's New in Hearsay v0.0.8\n\n" +
+		Body: "### What's New in Hearsay v0.1.1\n\n" +
 			"- **Multi-Stream Stereo Mixer:** Finer `L`/`C`/`R` panning presets and faster channel switching.\n" +
 			"- **Smart Gender Voice Matching:** Expanded offline first-name lexicon and curated voice pool filters.\n" +
 			"- **Accessibility:** Improved High-Contrast focus rings and compact Channel Avatar badges.",
 		Assets: []updater.Asset{
 			{
-				Name:               "Hearsay-v0.0.8-windows-amd64-setup.exe",
-				BrowserDownloadURL: "https://example.invalid/Hearsay-v0.0.8-windows-amd64-setup.exe",
+				Name:               "Hearsay-v0.1.1-windows-amd64-setup.exe",
+				BrowserDownloadURL: "https://example.invalid/Hearsay-v0.1.1-windows-amd64-setup.exe",
 				Size:               48 * 1024 * 1024,
 			},
 		},

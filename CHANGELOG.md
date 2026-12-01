@@ -1,10 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## v0.1.0 — 2026-12-01
 
 ### Changed
-- **Shared Core & TikTok Connector (`gotiktoklive v0.0.5-tc.3`)**:
-  - Upgraded the shared `TownCrier` core dependency and `gotiktoklive` to `v0.0.5-tc.3` for typed TikTok events (`EmoteChatEvent`, `SubNotifyEvent`, `BarrageEvent`), graceful client shutdown, and HTTP keep-alive connection reuse.
+- **Shared Core (`TownCrier v0.4.1`) & TikTok Connector (`gotiktoklive v0.0.5-tc.3`)**:
+  - Upgraded the shared `TownCrier` core dependency to `v0.4.1` and `gotiktoklive` to `v0.0.5-tc.3` for typed TikTok events (`EmoteChatEvent`, `SubNotifyEvent`, `BarrageEvent`), graceful client shutdown, HTTP keep-alive connection reuse, and `CaptureMonitor` clean shutdown hardening.
 
 ### Fixed
 - **Multi-Line Live Log Wrapping & Scale Layout**:

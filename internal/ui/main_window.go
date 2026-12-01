@@ -992,8 +992,9 @@ func (mw *MainWindow) refreshMixerAndLibrary() {
 				img.SetMinSize(fyne.NewSize(16, 16))
 				iconsBox.Add(container.NewCenter(img))
 				pName := assets.PlatformDisplayName(c.Platform)
-				if !strings.EqualFold(c.Channel, streamer.DisplayName) {
-					platNames = append(platNames, fmt.Sprintf("%s: %s", pName, c.Channel))
+				cleanCh := strings.TrimLeft(strings.TrimSpace(c.Channel), "@")
+				if !strings.EqualFold(cleanCh, streamer.DisplayName) {
+					platNames = append(platNames, fmt.Sprintf("%s: %s", pName, cleanCh))
 				} else {
 					platNames = append(platNames, pName)
 				}
@@ -1413,7 +1414,7 @@ func (mw *MainWindow) showSavedStreamerDialog(existing *config.SavedStreamer) {
 
 	if existing != nil && len(existing.Channels) > 0 {
 		for _, ch := range existing.Channels {
-			addRow(ch.Platform, ch.Channel)
+			addRow(ch.Platform, strings.TrimLeft(strings.TrimSpace(ch.Channel), "@"))
 		}
 	} else {
 		addRow("twitch", "")
@@ -1432,7 +1433,7 @@ func (mw *MainWindow) showSavedStreamerDialog(existing *config.SavedStreamer) {
 		nameEntry,
 		widget.NewSeparator(),
 		widget.NewLabelWithStyle("Platform & Channel Name(s):", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		newSubtleLabel("Enter a channel handle, YouTube @handle, or paste a full stream URL."),
+		newSubtleLabel("Enter a channel name or paste a stream URL (no @ needed)."),
 		rowsScroll,
 		container.NewHBox(addPlatformBtn),
 	)

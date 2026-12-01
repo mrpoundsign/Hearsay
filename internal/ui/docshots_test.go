@@ -239,7 +239,7 @@ func seedDocShotConfig() *config.Config {
 	cfg.Audio.StripASCIIArt = true
 	cfg.Audio.EarconsEnabled = true
 
-	cfg.Identity.MyUsernames = []string{"twitch:vieweralex", "youtube:@ViewerAlex"}
+	cfg.Identity.MyUsernames = []string{"twitch:vieweralex", "youtube:ViewerAlex"}
 	cfg.Identity.PriorityChatters = []string{"StarlightKai", "ModNova"}
 	cfg.Identity.IgnoredChatters = []string{"SpamBot9000"}
 	cfg.Identity.ChatterVoices = map[string]string{
@@ -271,14 +271,14 @@ func seedDocShotConfig() *config.Config {
 			DisplayName: "MoCoMade",
 			Channels: []config.StreamSlotConfig{
 				{Platform: "twitch", Channel: "mocomade", DisplayName: "MoCoMade", Volume: 1.0, Pan: -0.75},
-				{Platform: "youtube", Channel: "@MoCoMade", DisplayName: "MoCoMade", Volume: 1.0, Pan: -0.75},
+				{Platform: "youtube", Channel: "MoCoMade", DisplayName: "MoCoMade", Volume: 1.0, Pan: -0.75},
 			},
 		},
 		{
 			ID:          "techcraftlive",
 			DisplayName: "TechCraftLive",
 			Channels: []config.StreamSlotConfig{
-				{Platform: "youtube", Channel: "@TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.75},
+				{Platform: "youtube", Channel: "TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.75},
 			},
 		},
 		{
@@ -297,7 +297,7 @@ func seedDocShotConfig() *config.Config {
 			Name: "Friday Co-Stream (L/R Stereo)",
 			Slots: []config.StreamSlotConfig{
 				{Platform: "twitch", Channel: "mocomade", DisplayName: "MoCoMade", Volume: 1.0, Pan: -0.75},
-				{Platform: "youtube", Channel: "@TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.75},
+				{Platform: "youtube", Channel: "TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.75},
 			},
 		},
 		{
@@ -305,7 +305,7 @@ func seedDocShotConfig() *config.Config {
 			Name: "Late-Night Radio Trio",
 			Slots: []config.StreamSlotConfig{
 				{Platform: "twitch", Channel: "mocomade", DisplayName: "MoCoMade", Volume: 1.0, Pan: -0.65},
-				{Platform: "youtube", Channel: "@TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.65},
+				{Platform: "youtube", Channel: "TechCraftLive", DisplayName: "TechCraftLive", Volume: 0.95, Pan: 0.65},
 				{Platform: "kick", Channel: "nightowldj", DisplayName: "NightOwlDJ", Volume: 0.80, Pan: 0.0},
 			},
 		},
@@ -326,7 +326,7 @@ func addDocShotSlots(t *testing.T, sess *listener.Session) {
 		},
 		{
 			Platform:    "youtube",
-			Channel:     "@TechCraftLive",
+			Channel:     "TechCraftLive",
 			DisplayName: "TechCraftLive",
 			Volume:      0.95,
 			Pan:         0.75,
@@ -367,11 +367,11 @@ func seedDocShotChatEvents(sess *listener.Session) {
 			},
 		},
 		{
-			slotID: "youtube:@techcraftlive",
+			slotID: "youtube:techcraftlive",
 			ev: chat.Event{
 				Kind:        chat.EventKindMessage,
 				Platform:    "youtube",
-				Channel:     "@TechCraftLive",
+				Channel:     "TechCraftLive",
 				UserName:    "CircuitMage",
 				DisplayName: "CircuitMage",
 				Roles:       []string{"subscriber"},
@@ -416,11 +416,11 @@ func seedDocShotChatEvents(sess *listener.Session) {
 			},
 		},
 		{
-			slotID: "youtube:@techcraftlive",
+			slotID: "youtube:techcraftlive",
 			ev: chat.Event{
 				Kind:        chat.EventKindMessage,
 				Platform:    "youtube",
-				Channel:     "@TechCraftLive",
+				Channel:     "TechCraftLive",
 				UserName:    "ModNova",
 				DisplayName: "ModNova",
 				Roles:       []string{"moderator"},

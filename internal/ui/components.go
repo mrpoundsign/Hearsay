@@ -319,6 +319,52 @@ func newHSpacer(width float32) fyne.CanvasObject {
 	return sp
 }
 
+func newRemovableChip(icon fyne.Resource, badgeText string, label string, onRemove func()) (*fyne.Container, *widget.Button) {
+	bg := canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground))
+	bg.CornerRadius = 6
+	bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
+	bg.StrokeWidth = 1
+
+	var leading fyne.CanvasObject
+	switch {
+	case icon != nil:
+		img := canvas.NewImageFromResource(icon)
+		img.FillMode = canvas.ImageFillContain
+		img.SetMinSize(fyne.NewSize(16, 16))
+		leading = container.NewCenter(img)
+	case badgeText != "":
+		leading = container.NewCenter(newPillBadge(
+			badgeText,
+			color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF},
+			color.NRGBA{R: 0xE2, G: 0xE8, B: 0xF0, A: 0xFF},
+		))
+	}
+
+	lbl := widget.NewLabel(label)
+	lbl.Truncation = fyne.TextTruncateEllipsis
+
+	rmBtn := widget.NewButtonWithIcon("", theme.CancelIcon(), onRemove)
+	rmBtn.Importance = widget.LowImportance
+
+	inner := container.NewBorder(nil, nil, leading, rmBtn, lbl)
+	chip := container.NewStack(bg, insetPad(1, 4, 1, 8, inner))
+	return chip, rmBtn
+}
+
+func newCompactTagChip(label string, onRemove func()) (*fyne.Container, *widget.Button) {
+	bg := canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground))
+	bg.CornerRadius = 6
+	bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
+	bg.StrokeWidth = 1
+
+	lbl := widget.NewLabelWithStyle(label, fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	rmBtn := widget.NewButtonWithIcon("", theme.CancelIcon(), onRemove)
+	rmBtn.Importance = widget.LowImportance
+
+	chip := container.NewStack(bg, insetPad(1, 2, 1, 8, container.NewHBox(lbl, rmBtn)))
+	return chip, rmBtn
+}
+
 // ensureReadableOnDark lifts low-luminance chatter colors toward white while preserving hue
 // so colored usernames remain legible on Obsidian Slate (#0F172A) and pure-black High Contrast.
 func ensureReadableOnDark(c color.Color, highContrast bool) color.Color {

@@ -56,6 +56,9 @@ func TestFileStoreRoundTripAndLibraryManagement(t *testing.T) {
 	if len(loaded.SavedStreamers) != 1 || len(loaded.SavedStreamers[0].Channels) != 2 {
 		t.Fatalf("expected 1 saved streamer with 2 channels, got %+v", loaded.SavedStreamers)
 	}
+	if got := loaded.SavedStreamers[0].Channels[1].Channel; got != "MoCoMade" {
+		t.Fatalf("expected normalized YouTube channel without @, got %q", got)
+	}
 	if len(loaded.Lineups) != 1 || len(loaded.Lineups[0].Slots) != 2 {
 		t.Fatalf("expected 1 lineup with 2 slots, got %+v", loaded.Lineups)
 	}

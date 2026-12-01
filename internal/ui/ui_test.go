@@ -54,14 +54,24 @@ func TestMainWindowQuickTuneMiniPlayerAndTheme(t *testing.T) {
 		t.Fatalf("expected 1 tuned slot for mocomade, got %+v", slots)
 	}
 
-	// Verify Platform Selector + Channel Name without platform:channel syntax
+	// Verify Platform Selector + Channel Name without platform:channel syntax or @ prefix
 	mw.PlatformSelect.SetSelected("YouTube")
-	mw.QuickTuneEntry.SetText("@MoCoMade")
+	mw.QuickTuneEntry.SetText("MoCoMade")
 	fynetest.Tap(mw.TuneInBtn)
 
 	slots = sess.SlotsSnapshot()
-	if len(slots) != 2 || slots[1].Config.Platform != "youtube" || slots[1].Config.Channel != "@MoCoMade" {
-		t.Fatalf("expected 2nd tuned slot for youtube/@MoCoMade, got %+v", slots)
+	if len(slots) != 2 || slots[1].Config.Platform != "youtube" || slots[1].Config.Channel != "MoCoMade" {
+		t.Fatalf("expected 2nd tuned slot for youtube/MoCoMade, got %+v", slots)
+	}
+
+	// Verify optional @ prefix is stripped if pasted
+	mw.PlatformSelect.SetSelected("YouTube")
+	mw.QuickTuneEntry.SetText("@TechCraftLive")
+	fynetest.Tap(mw.TuneInBtn)
+
+	slots = sess.SlotsSnapshot()
+	if len(slots) != 3 || slots[2].Config.Platform != "youtube" || slots[2].Config.Channel != "TechCraftLive" {
+		t.Fatalf("expected 3rd tuned slot for youtube/TechCraftLive without @, got %+v", slots)
 	}
 
 	// Verify Channel Avatar Icon generation and toggle
@@ -264,11 +274,34 @@ func TestUpdateCheckHeaderAndNoOpInTests(t *testing.T) {
 	}
 }
 
-func TestParseLineListPreservesExpansionCommas(t *testing.T) {
-	raw := "  (hi, hello) nana \r\n\r\n(HI, HELLO) NANA\nnana\n  good (morning, night) nana  "
-	got := parseLineList(raw)
-	want := []string{"(hi, hello) nana", "nana", "good (morning, night) nana"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("parseLineList = %#v, want %#v", got, want)
+func TestScopedIdentityAndUniqueListHelpers(t *testing.T) {
+	if got := parseScopedIdentity("twitch:@ViewerAlex"); got != (scopedIdentity{Platform: "twitch", Name: "ViewerAlex"}) {
+		t.Fatalf("parseScopedIdentity twitch:@ViewerAlex = %+v", got)
+	}
+	if got := parseScopedIdentity("@StarlightKai"); got != (scopedIdentity{Name: "StarlightKai"}) {
+		t.Fatalf("parseScopedIdentity @StarlightKai = %+v", got)
+	}
+	if got := formatScopedIdentity(scopedIdentity{Platform: "youtube", Name: "@MoCoMade"}); got != "youtube:MoCoMade" {
+		t.Fatalf("formatScopedIdentity = %q, want youtube:MoCoMade", got)
+	}
+	if got := formatScopedIdentity(scopedIdentity{Name: "@PlainUser"}); got != "PlainUser" {
+		t.Fatalf("formatScopedIdentity plain = %q, want PlainUser", got)
+	}
+
+	var ids []scopedIdentity
+	ids = addUniqueScopedIdentity(ids, scopedIdentity{Platform: "twitch", Name: "@ViewerAlex"})
+	ids = addUniqueScopedIdentity(ids, scopedIdentity{Platform: "twitch", Name: "vieweralex"})
+	ids = addUniqueScopedIdentity(ids, scopedIdentity{Platform: "youtube", Name: "ViewerAlex"})
+	if len(ids) != 2 {
+		t.Fatalf("expected 2 unique scoped identities, got %+v", ids)
+	}
+
+	var patterns []string
+	patterns = addUniqueListItem(patterns, "  (hi, hello) nana  ", true)
+	patterns = addUniqueListItem(patterns, "(HI, HELLO) NANA", true)
+	patterns = addUniqueListItem(patterns, "nana", true)
+	want := []string{"(hi, hello) nana", "nana"}
+	if !slices.Equal(patterns, want) {
+		t.Fatalf("addUniqueListItem = %#v, want %#v", patterns, want)
 	}
 }

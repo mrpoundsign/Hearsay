@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/mrpoundsign/Hearsay/assets"
 	"github.com/mrpoundsign/Hearsay/internal/config"
 	"github.com/mrpoundsign/TownCrier/pkg/chat"
 	"github.com/mrpoundsign/TownCrier/pkg/translate"
@@ -161,18 +162,51 @@ func (mw *MainWindow) showSettingsDialog() {
 func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	cfg := mw.Session.ConfigSnapshot()
 
-	// 1. Identity & Mentions
-	myUsernamesEntry := widget.NewEntry()
-	myUsernamesEntry.SetPlaceHolder("Your Twitch/YouTube/Kick/TikTok username(s), comma-separated")
-	myUsernamesEntry.SetText(strings.Join(cfg.Identity.MyUsernames, ", "))
+	// 1. Identity & Mentions (Add/Remove chip lists, no comma-separated strings or @ required)
+	myUsernames := parseScopedIdentities(cfg.Identity.MyUsernames)
+	priorityUsers := parseScopedIdentities(cfg.Identity.PriorityChatters)
+	ignoredUsers := parseScopedIdentities(cfg.Identity.IgnoredChatters)
 
-	priorityEntry := widget.NewEntry()
-	priorityEntry.SetPlaceHolder("Priority VIP/Friend usernames, comma-separated")
-	priorityEntry.SetText(strings.Join(cfg.Identity.PriorityChatters, ", "))
-
-	ignoredEntry := widget.NewEntry()
-	ignoredEntry.SetPlaceHolder("Muted usernames, comma-separated")
-	ignoredEntry.SetText(strings.Join(cfg.Identity.IgnoredChatters, ", "))
+	myUserAddBar, myUsersListBox, flushMyUser := buildScopedIdentityEditor(
+		mw,
+		&myUsernames,
+		scopedListEditorConfig{
+			platOptions: []string{"All Platforms", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat: "All Platforms",
+			placeholder: "Enter username (no @ needed)",
+			addLabel:    "Add",
+			addTip:      "Add your username for the selected platform",
+			emptyText:    "No usernames added yet.",
+			cols:         2,
+			showAllBadge: true,
+		},
+	)
+	priorityAddBar, priorityListBox, flushPriority := buildScopedIdentityEditor(
+		mw,
+		&priorityUsers,
+		scopedListEditorConfig{
+			platOptions: []string{"All", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat: "All",
+			placeholder: "Username",
+			addLabel:    "",
+			addTip:      "Add Priority VIP / Friend username",
+			emptyText:   "No VIPs or friends added yet.",
+			cols:        2,
+		},
+	)
+	ignoredAddBar, ignoredListBox, flushIgnored := buildScopedIdentityEditor(
+		mw,
+		&ignoredUsers,
+		scopedListEditorConfig{
+			platOptions: []string{"All", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat: "All",
+			placeholder: "Username",
+			addLabel:    "",
+			addTip:      "Add muted chatter username",
+			emptyText:   "No muted chatters added yet.",
+			cols:        2,
+		},
+	)
 
 	// 2. Audio Output & Voice Packs
 	dlgDevOptions, dlgDevMap, dlgSelectedDev := mw.enumerateDeviceOptions(cfg.Audio.OutputDeviceID)
@@ -620,21 +654,72 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	ignoreKnownBotsCk := widget.NewCheck("Ignore known stream bots", nil)
 	ignoreKnownBotsCk.SetChecked(cfg.Crowd.IgnoreKnownBots)
 
-	botCmdPrefixesEntry := widget.NewEntry()
-	botCmdPrefixesEntry.SetPlaceHolder("!")
-	botCmdPrefixesEntry.SetText(strings.Join(cfg.Crowd.EffectiveBotCommandPrefixes(), ", "))
+	botPrefixes := slices.Clone(cfg.Crowd.EffectiveBotCommandPrefixes())
+	botPrefixEntry := widget.NewEntry()
+	botPrefixEntry.SetPlaceHolder("Prefix (e.g. !)")
+	botPrefixesBox := container.NewHBox()
+	var botPrefixRmBtns []*widget.Button
+
+	var rebuildBotPrefixes func()
+	addBotPrefixBtn := mw.newTipBtn("Add", theme.ContentAddIcon(), "Add bot command prefix", nil)
+	addBotPrefixBtn.Importance = widget.MediumImportance
+
+	syncBotPrefixControls := func(enabled bool) {
+		if enabled {
+			botPrefixEntry.Enable()
+			addBotPrefixBtn.Enable()
+			for _, b := range botPrefixRmBtns {
+				b.Enable()
+			}
+		} else {
+			botPrefixEntry.Disable()
+			addBotPrefixBtn.Disable()
+			for _, b := range botPrefixRmBtns {
+				b.Disable()
+			}
+		}
+	}
 
 	ignoreBotCmdsCk := widget.NewCheck("Ignore bot commands", func(b bool) {
-		if b {
-			botCmdPrefixesEntry.Enable()
-		} else {
-			botCmdPrefixesEntry.Disable()
-		}
+		syncBotPrefixControls(b)
 	})
 	ignoreBotCmdsCk.SetChecked(cfg.Crowd.IgnoreBotCommands)
-	if !cfg.Crowd.IgnoreBotCommands {
-		botCmdPrefixesEntry.Disable()
+
+	rebuildBotPrefixes = func() {
+		botPrefixesBox.RemoveAll()
+		botPrefixRmBtns = botPrefixRmBtns[:0]
+		if len(botPrefixes) == 0 {
+			botPrefixesBox.Add(widget.NewLabel("Default: !"))
+		} else {
+			for i, p := range botPrefixes {
+				idx := i
+				chip, rmBtn := newCompactTagChip(p, func() {
+					botPrefixes = slices.Delete(botPrefixes, idx, idx+1)
+					rebuildBotPrefixes()
+				})
+				if !ignoreBotCmdsCk.Checked {
+					rmBtn.Disable()
+				}
+				botPrefixRmBtns = append(botPrefixRmBtns, rmBtn)
+				botPrefixesBox.Add(chip)
+			}
+		}
+		botPrefixesBox.Refresh()
 	}
+
+	flushBotPrefix := func() {
+		trimmed := strings.TrimSpace(botPrefixEntry.Text)
+		if trimmed == "" {
+			return
+		}
+		botPrefixes = addUniqueListItem(botPrefixes, trimmed, false)
+		botPrefixEntry.SetText("")
+		rebuildBotPrefixes()
+	}
+	addBotPrefixBtn.OnTapped = flushBotPrefix
+	botPrefixEntry.OnSubmitted = func(_ string) { flushBotPrefix() }
+	rebuildBotPrefixes()
+	syncBotPrefixControls(cfg.Crowd.IgnoreBotCommands)
 
 	skipSpamCk := widget.NewCheck("Skip 1-word hype spam", nil)
 	skipSpamCk.SetChecked(cfg.Crowd.SkipShortSpam)
@@ -653,27 +738,57 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	targetLangEntry.SetPlaceHolder("en, es, fr, de, ja...")
 	targetLangEntry.SetText(cfg.Translation.TargetLang)
 
-	ignorePhrasesDesc := newSubtleLabel("Ignored Phrases (one pattern per line). Supports (hi, hello) nana expansion and stretched-letter matching:")
+	ignorePhrasesDesc := newSubtleLabel("Ignored Phrases (never translate). Supports (hi, hello) nana expansion and stretched-letter matching:")
 
 	ignorePhrasesPreviewLbl := widget.NewLabel("")
 	ignorePhrasesPreviewLbl.Wrapping = fyne.TextWrapWord
 
-	updateIgnorePhrasesPreview := func(raw string) {
-		lines := parseLineList(raw)
-		if len(lines) == 0 {
+	ignorePhrases := slices.Clone(cfg.Translation.IgnorePhrases)
+	ignorePhraseEntry := widget.NewEntry()
+	ignorePhraseEntry.SetPlaceHolder("Pattern (e.g. (hi, hello) nana)")
+	ignorePhrasesListBox := newTightVBox(4)
+
+	updateIgnorePhrasesPreview := func() {
+		if len(ignorePhrases) == 0 {
 			ignorePhrasesPreviewLbl.SetText("0 patterns configured.")
 			return
 		}
-		expanded := translate.ExpandIgnorePhrases(lines)
-		ignorePhrasesPreviewLbl.SetText(fmt.Sprintf("%d pattern(s) → expands to %d phrase(s).", len(lines), len(expanded)))
+		expanded := translate.ExpandIgnorePhrases(ignorePhrases)
+		ignorePhrasesPreviewLbl.SetText(fmt.Sprintf("%d pattern(s) → expands to %d phrase(s).", len(ignorePhrases), len(expanded)))
 	}
 
-	ignorePhrasesEntry := widget.NewMultiLineEntry()
-	ignorePhrasesEntry.SetMinRowsVisible(4)
-	ignorePhrasesEntry.SetPlaceHolder("(hi, hello) nana\nnana")
-	ignorePhrasesEntry.SetText(strings.Join(cfg.Translation.IgnorePhrases, "\n"))
-	updateIgnorePhrasesPreview(ignorePhrasesEntry.Text)
-	ignorePhrasesEntry.OnChanged = updateIgnorePhrasesPreview
+	var rebuildIgnorePhrases func()
+	rebuildIgnorePhrases = func() {
+		ignorePhrasesListBox.RemoveAll()
+		if len(ignorePhrases) == 0 {
+			ignorePhrasesListBox.Add(newSubtleLabel("No ignored phrases added yet."))
+		} else {
+			for i, pat := range ignorePhrases {
+				idx := i
+				chip, _ := newRemovableChip(nil, "", pat, func() {
+					ignorePhrases = slices.Delete(ignorePhrases, idx, idx+1)
+					rebuildIgnorePhrases()
+				})
+				ignorePhrasesListBox.Add(chip)
+			}
+		}
+		updateIgnorePhrasesPreview()
+		ignorePhrasesListBox.Refresh()
+	}
+
+	flushIgnorePhrase := func() {
+		trimmed := strings.TrimSpace(ignorePhraseEntry.Text)
+		if trimmed == "" {
+			return
+		}
+		ignorePhrases = addUniqueListItem(ignorePhrases, trimmed, true)
+		ignorePhraseEntry.SetText("")
+		rebuildIgnorePhrases()
+	}
+	addIgnorePhraseBtn := mw.newTipBtn("Add", theme.ContentAddIcon(), "Add ignored translation phrase pattern", flushIgnorePhrase)
+	addIgnorePhraseBtn.Importance = widget.MediumImportance
+	ignorePhraseEntry.OnSubmitted = func(_ string) { flushIgnorePhrase() }
+	rebuildIgnorePhrases()
 
 	hkPauseEntry := widget.NewEntry()
 	hkPauseEntry.SetText(cfg.Accessibility.Hotkeys.PauseResume)
@@ -684,7 +799,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	hkPanicEntry := widget.NewEntry()
 	hkPanicEntry.SetText(cfg.Accessibility.Hotkeys.PanicMute)
 
-	myUsersDesc := newSubtleLabel("Own messages are muted; @mentions play a spatial chime and bypass Crowd Control (e.g. twitch:mrpoundsign).")
+	myUsersDesc := newSubtleLabel("Your own messages are muted; mentions to you chime and bypass Crowd Control (no @ needed).")
 	priorityDesc := newSubtleLabel("Always spoken; bypasses Crowd Control.")
 	ignoredDesc := newSubtleLabel("Never spoken aloud.")
 
@@ -733,16 +848,17 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		),
 	), hc)
 
-	crowdControlCard := newCompactSurfaceCard(container.NewVBox(
+	crowdControlCard := newCompactSurfaceCard(newTightVBox(4,
 		widget.NewLabelWithStyle("Crowd Control & Pacing", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		container.NewGridWithColumns(2,
 			ignoreKnownBotsCk, skipSpamCk,
 			dedupeCopypastaCk, speakNoTextCk,
 		),
-		newWeightedTwoCol(0.50, 14,
+		newWeightedTwoCol(0.45, 14,
 			ignoreBotCmdsCk,
-			container.NewBorder(nil, nil, widget.NewLabel("Prefixes:"), nil, botCmdPrefixesEntry),
+			container.NewBorder(nil, nil, nil, addBotPrefixBtn, botPrefixEntry),
 		),
+		container.NewBorder(nil, nil, widget.NewLabel("Active Prefixes:"), nil, botPrefixesBox),
 		newWeightedTwoCol(0.50, 14,
 			container.NewBorder(nil, nil, widget.NewLabel("Chatter Cooldown (s):"), nil, cooldownEntry),
 			container.NewBorder(nil, nil, widget.NewLabel("Global Pacing (ms):"), nil, pacingEntry),
@@ -752,38 +868,40 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	priorityCol := newTightVBox(2,
 		widget.NewLabelWithStyle("Priority VIPs / Friends", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		priorityDesc,
-		priorityEntry,
+		priorityAddBar,
+		priorityListBox,
 	)
 	mutedCol := newTightVBox(2,
 		widget.NewLabelWithStyle("Muted Chatters", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		ignoredDesc,
-		ignoredEntry,
+		ignoredAddBar,
+		ignoredListBox,
 	)
 
 	identityCard := newCompactSurfaceCard(newTightVBox(4,
-		widget.NewLabelWithStyle("My Usernames, VIPs & Muted Chatters", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		newTightVBox(2,
 			widget.NewLabelWithStyle("My Username(s)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 			myUsersDesc,
-			myUsernamesEntry,
+			myUserAddBar,
+			myUsersListBox,
 		),
 		newWeightedTwoCol(0.50, 14, priorityCol, mutedCol),
 	), hc)
 
-	chatterOverridesCard := newCompactSurfaceCard(newTightVBox(4,
+	chatterOverridesCard := newCompactSurfaceCard(newTightVBox(3,
 		widget.NewLabelWithStyle("Custom Chatter Voice & Speed Overrides", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		newSubtleLabel("Pin a specific neural voice and speed multiplier to individual chatters."),
 		newWeightedTwoCol(0.35, 10, chatterAssignUserEntry, chatterAssignVoiceSel),
 		container.NewBorder(nil, nil, chatterSpeedLbl, addChatterVoiceBtn, chatterSpeedSld),
 		chatterListBox,
 	), hc)
 
-	translationCard := newCompactSurfaceCard(container.NewVBox(
+	translationCard := newCompactSurfaceCard(newTightVBox(4,
 		widget.NewLabelWithStyle("Translation & Ignored Phrases", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		transEnabledCk,
 		container.NewBorder(nil, nil, widget.NewLabel("Target Language (ISO-639-1):"), nil, targetLangEntry),
 		ignorePhrasesDesc,
-		ignorePhrasesEntry,
+		container.NewBorder(nil, nil, nil, addIgnorePhraseBtn, ignorePhraseEntry),
+		ignorePhrasesListBox,
 		ignorePhrasesPreviewLbl,
 	), hc)
 
@@ -854,10 +972,16 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			}
 		}
 
+		flushMyUser()
+		flushPriority()
+		flushIgnored()
+		flushBotPrefix()
+		flushIgnorePhrase()
+
 		_ = mw.Session.UpdateConfig(func(c *config.Config) {
-			c.Identity.MyUsernames = parseCSVList(myUsernamesEntry.Text)
-			c.Identity.PriorityChatters = parseCSVList(priorityEntry.Text)
-			c.Identity.IgnoredChatters = parseCSVList(ignoredEntry.Text)
+			c.Identity.MyUsernames = formatScopedIdentities(myUsernames)
+			c.Identity.PriorityChatters = formatScopedIdentities(priorityUsers)
+			c.Identity.IgnoredChatters = formatScopedIdentities(ignoredUsers)
 			c.Identity.ChatterVoices = maps.Clone(chatterVoiceMap)
 			c.Identity.ChatterSpeeds = maps.Clone(chatterSpeedMap)
 
@@ -891,8 +1015,8 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			}
 			c.Crowd.IgnoreKnownBots = ignoreKnownBotsCk.Checked
 			c.Crowd.IgnoreBotCommands = ignoreBotCmdsCk.Checked
-			if prefixes := parseCSVList(botCmdPrefixesEntry.Text); len(prefixes) > 0 {
-				c.Crowd.BotCommandPrefixes = prefixes
+			if len(botPrefixes) > 0 {
+				c.Crowd.BotCommandPrefixes = slices.Clone(botPrefixes)
 			} else {
 				c.Crowd.BotCommandPrefixes = []string{"!"}
 			}
@@ -902,7 +1026,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 
 			c.Translation.Enabled = transEnabledCk.Checked
 			c.Translation.TargetLang = strings.TrimSpace(targetLangEntry.Text)
-			c.Translation.IgnorePhrases = parseLineList(ignorePhrasesEntry.Text)
+			c.Translation.IgnorePhrases = slices.Clone(ignorePhrases)
 
 			c.Accessibility.Hotkeys.PauseResume = strings.TrimSpace(hkPauseEntry.Text)
 			c.Accessibility.Hotkeys.SkipCurrent = strings.TrimSpace(hkSkipEntry.Text)
@@ -951,7 +1075,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	if tabIndex >= 0 && tabIndex < len(tabs.Items) {
 		tabs.SelectIndex(tabIndex)
 	}
-	d.Resize(fyne.NewSize(820, 710))
+	d.Resize(fyne.NewSize(820, 745))
 	d.Show()
 	return tabs
 }
@@ -975,35 +1099,185 @@ func packShortSummary(spec tts.ModelFamilySpec) string {
 	}
 }
 
-func parseCSVList(raw string) []string {
-	var out []string
-	for part := range strings.SplitSeq(raw, ",") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			out = append(out, trimmed)
+type scopedIdentity struct {
+	Platform string
+	Name     string
+}
+
+type scopedListEditorConfig struct {
+	platOptions  []string
+	defaultPlat  string
+	placeholder  string
+	addLabel     string
+	addTip       string
+	emptyText    string
+	cols         int
+	showAllBadge bool
+}
+
+func buildScopedIdentityEditor(
+	mw *MainWindow,
+	items *[]scopedIdentity,
+	cfg scopedListEditorConfig,
+) (addBar fyne.CanvasObject, listBox *fyne.Container, flushPending func()) {
+	platSel := widget.NewSelect(cfg.platOptions, nil)
+	platSel.SetSelected(cfg.defaultPlat)
+
+	entry := widget.NewEntry()
+	entry.SetPlaceHolder(cfg.placeholder)
+
+	if cfg.cols >= 2 {
+		listBox = container.NewGridWithColumns(cfg.cols)
+	} else {
+		listBox = newTightVBox(3)
+	}
+
+	var rebuild func()
+	rebuild = func() {
+		listBox.RemoveAll()
+		if len(*items) == 0 {
+			listBox.Add(newSubtleLabel(cfg.emptyText))
+		} else {
+			for i, it := range *items {
+				idx := i
+				var icon fyne.Resource
+				badge := ""
+				if it.Platform != "" {
+					icon = assets.PlatformIcon(it.Platform)
+				} else if cfg.showAllBadge {
+					badge = "All"
+				}
+				chip, _ := newRemovableChip(icon, badge, it.Name, func() {
+					*items = slices.Delete(*items, idx, idx+1)
+					rebuild()
+				})
+				listBox.Add(chip)
+			}
+		}
+		listBox.Refresh()
+	}
+
+	flushPending = func() {
+		raw := strings.TrimSpace(entry.Text)
+		if raw == "" {
+			return
+		}
+		parsed := parseScopedIdentity(raw)
+		if parsed.Platform == "" {
+			parsed.Platform = platformOptionToID(platSel.Selected)
+		}
+		*items = addUniqueScopedIdentity(*items, parsed)
+		entry.SetText("")
+		rebuild()
+	}
+
+	addBtn := mw.newTipBtn(cfg.addLabel, theme.ContentAddIcon(), cfg.addTip, flushPending)
+	addBtn.Importance = widget.MediumImportance
+	entry.OnSubmitted = func(_ string) { flushPending() }
+
+	platMinW := float32(78)
+	if cfg.showAllBadge {
+		platMinW = 128
+	}
+	addBar = container.NewBorder(nil, nil, newMinWidth(platMinW, platSel), addBtn, entry)
+	rebuild()
+	return addBar, listBox, flushPending
+}
+
+func platformOptionToID(opt string) string {
+	switch strings.ToLower(strings.TrimSpace(opt)) {
+	case "twitch":
+		return "twitch"
+	case "youtube":
+		return "youtube"
+	case "kick":
+		return "kick"
+	case "tiktok":
+		return "tiktok"
+	default:
+		return ""
+	}
+}
+
+func parseScopedIdentity(raw string) scopedIdentity {
+	trimmed := strings.TrimSpace(raw)
+	if before, after, ok := strings.Cut(trimmed, ":"); ok {
+		plat := platformOptionToID(before)
+		switch strings.ToLower(strings.TrimSpace(before)) {
+		case "tw":
+			plat = "twitch"
+		case "yt":
+			plat = "youtube"
+		case "tt":
+			plat = "tiktok"
+		}
+		name := strings.TrimLeft(strings.TrimSpace(after), "@")
+		if plat != "" && name != "" {
+			return scopedIdentity{Platform: plat, Name: name}
+		}
+	}
+	return scopedIdentity{Name: strings.TrimLeft(trimmed, "@")}
+}
+
+func formatScopedIdentity(id scopedIdentity) string {
+	name := strings.TrimLeft(strings.TrimSpace(id.Name), "@")
+	if name == "" {
+		return ""
+	}
+	plat := strings.ToLower(strings.TrimSpace(id.Platform))
+	if plat == "" {
+		return name
+	}
+	return plat + ":" + name
+}
+
+func parseScopedIdentities(list []string) []scopedIdentity {
+	var out []scopedIdentity
+	for _, raw := range list {
+		out = addUniqueScopedIdentity(out, parseScopedIdentity(raw))
+	}
+	return out
+}
+
+func formatScopedIdentities(list []scopedIdentity) []string {
+	out := make([]string, 0, len(list))
+	for _, id := range list {
+		if formatted := formatScopedIdentity(id); formatted != "" {
+			out = append(out, formatted)
 		}
 	}
 	return out
 }
 
-func parseLineList(raw string) []string {
-	var out []string
-	seen := make(map[string]struct{})
-	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	for line := range strings.SplitSeq(normalized, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		key := strings.ToLower(trimmed)
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, trimmed)
+func addUniqueScopedIdentity(list []scopedIdentity, item scopedIdentity) []scopedIdentity {
+	item.Name = strings.TrimLeft(strings.TrimSpace(item.Name), "@")
+	item.Platform = strings.ToLower(strings.TrimSpace(item.Platform))
+	if item.Name == "" {
+		return list
 	}
-	return out
+	for _, existing := range list {
+		if existing.Platform == item.Platform && strings.EqualFold(existing.Name, item.Name) {
+			return list
+		}
+	}
+	return append(list, item)
+}
+
+func addUniqueListItem(list []string, raw string, caseInsensitive bool) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return list
+	}
+	for _, existing := range list {
+		if caseInsensitive {
+			if strings.EqualFold(strings.TrimSpace(existing), trimmed) {
+				return list
+			}
+		} else if strings.TrimSpace(existing) == trimmed {
+			return list
+		}
+	}
+	return append(list, trimmed)
 }
 
 func formatPermittedVoicesSummary(enabledModels []string, disabledVoices []string) string {

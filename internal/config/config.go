@@ -157,7 +157,8 @@ type StreamSlotConfig struct {
 
 // SlotID returns a canonical lowercase identifier for the stream slot ("platform:channel").
 func (s StreamSlotConfig) SlotID() string {
-	return strings.ToLower(strings.TrimSpace(s.Platform)) + ":" + strings.ToLower(strings.TrimSpace(s.Channel))
+	ch := strings.TrimLeft(strings.TrimSpace(s.Channel), "@")
+	return strings.ToLower(strings.TrimSpace(s.Platform)) + ":" + strings.ToLower(ch)
 }
 
 // EffectiveLabel returns DisplayName if set, or Channel otherwise.
@@ -380,7 +381,7 @@ func normalizeIgnorePhrases(phrases []string) []string {
 
 func normalizeSlot(s *StreamSlotConfig) {
 	s.Platform = strings.ToLower(strings.TrimSpace(s.Platform))
-	s.Channel = strings.TrimSpace(s.Channel)
+	s.Channel = strings.TrimLeft(strings.TrimSpace(s.Channel), "@")
 	if s.Volume <= 0 || s.Volume > 2.0 {
 		s.Volume = 1.0
 	}

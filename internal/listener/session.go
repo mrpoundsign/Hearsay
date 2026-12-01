@@ -51,6 +51,7 @@ type LogEntry struct {
 	StreamTitle       string
 	StreamOrientation string
 	UserName          string
+	DisplayName       string
 	UserID            string
 	UserColor         string
 	Text              string
@@ -64,6 +65,22 @@ type LogEntry struct {
 	IsMention         bool
 	IsPriority        bool
 	Timestamp         time.Time
+}
+
+// EffectiveDisplayName returns the human-readable chatter display name, falling back to UserName.
+func (e LogEntry) EffectiveDisplayName() string {
+	if dn := strings.TrimSpace(e.DisplayName); dn != "" {
+		return dn
+	}
+	return strings.TrimSpace(e.UserName)
+}
+
+// ProfileHandle returns the canonical platform login/@handle for profile linking and overrides, falling back to DisplayName.
+func (e LogEntry) ProfileHandle() string {
+	if u := strings.TrimSpace(e.UserName); u != "" {
+		return u
+	}
+	return strings.TrimSpace(e.DisplayName)
 }
 
 // SlotState represents the live runtime state of an active stream slot.
@@ -722,11 +739,15 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	voiceID := SelectChatterVoiceWithPronouns(*ev, slotCfg, cfgSnap, availVoices, s.pronouns)
 
 	entryID := s.nextEntryID.Add(1)
-	speaker := chatterName(*ev)
-	if speaker == "" {
-		speaker = "chat"
+	displayName := chatterName(*ev)
+	if displayName == "" {
+		displayName = "chat"
 	}
-	userColor := ResolveChatterColorHex(slotCfg.Platform, speaker, ExtractUserColor(*ev))
+	handle := strings.TrimSpace(ev.UserName)
+	if handle == "" {
+		handle = displayName
+	}
+	userColor := ResolveChatterColorHex(slotCfg.Platform, displayName, ExtractUserColor(*ev))
 
 	if !eval.Allow {
 		s.appendLogEntry(LogEntry{
@@ -737,7 +758,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 			StreamID:          ev.StreamID,
 			StreamTitle:       ev.StreamTitle,
 			StreamOrientation: ev.StreamOrientation,
-			UserName:          speaker,
+			UserName:          handle,
+			DisplayName:       displayName,
 			UserID:            ev.UserID,
 			UserColor:         userColor,
 			Text:              ev.Text,
@@ -763,7 +785,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 			StreamID:          ev.StreamID,
 			StreamTitle:       ev.StreamTitle,
 			StreamOrientation: ev.StreamOrientation,
-			UserName:          speaker,
+			UserName:          handle,
+			DisplayName:       displayName,
 			UserID:            ev.UserID,
 			UserColor:         userColor,
 			Text:              ev.Text,
@@ -795,7 +818,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 		StreamID:          ev.StreamID,
 		StreamTitle:       ev.StreamTitle,
 		StreamOrientation: ev.StreamOrientation,
-		UserName:          speaker,
+		UserName:          handle,
+		DisplayName:       displayName,
 		UserID:            ev.UserID,
 		UserColor:         userColor,
 		Text:              ev.Text,
@@ -1117,12 +1141,13 @@ func (s *Session) ReplayEntry(entryID uint64) bool {
 		return false
 	}
 	speed := ResolveChatterSpeed(chat.Event{
-		Platform: target.Platform,
-		UserName: target.UserName,
+		Platform:    target.Platform,
+		UserName:    target.ProfileHandle(),
+		DisplayName: target.EffectiveDisplayName(),
 	}, cfgSnap)
 	spoken := target.SpokenText
 	if strings.TrimSpace(spoken) == "" {
-		spoken = target.UserName + ": " + target.Text
+		spoken = target.EffectiveDisplayName() + ": " + target.Text
 	}
 	s.updateLogStatus(target.ID, StatusQueued, "")
 	select {

@@ -810,17 +810,25 @@ func (mw *MainWindow) buildLiveLogWidget() {
 				rw.chanLbl.Refresh()
 			}
 
+			displayName := entry.EffectiveDisplayName()
+			handle := entry.ProfileHandle()
+
 			colHex := entry.UserColor
 			if colHex == "" {
-				colHex = listener.ResolveChatterColorHex(entry.Platform, entry.UserName, "")
+				colHex = listener.ResolveChatterColorHex(entry.Platform, displayName, "")
 			}
 			rawCol := ParseHexColor(colHex, color.NRGBA{R: 0x38, G: 0xBD, B: 0xF8, A: 0xFF})
 			userCol := ensureReadableOnDark(rawCol, highContrast)
-			profURL := listener.ProfileURL(entry.Platform, entry.UserName, entry.UserID)
+			profURL := listener.ProfileURL(entry.Platform, handle, entry.UserID)
 			var onUserTap func()
-			tip := fmt.Sprintf("Chatter: @%s (%s)", entry.UserName, entry.Platform)
+			tip := fmt.Sprintf("Chatter: %s (%s)", displayName, entry.Platform)
 			if profURL != "" {
-				tip = fmt.Sprintf("Open @%s profile in browser: %s", entry.UserName, profURL)
+				cleanHandle := strings.TrimPrefix(handle, "@")
+				if displayName != "" && !strings.EqualFold(displayName, cleanHandle) {
+					tip = fmt.Sprintf("Open %s (@%s) profile in browser: %s", displayName, cleanHandle, profURL)
+				} else {
+					tip = fmt.Sprintf("Open @%s profile in browser: %s", cleanHandle, profURL)
+				}
 				onUserTap = func() {
 					if u, err := url.Parse(profURL); err == nil {
 						_ = mw.App.OpenURL(u)
@@ -830,7 +838,7 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			if streamTip := formatHearsayStreamTooltip(entry); streamTip != "" {
 				tip += "\n" + streamTip
 			}
-			rw.userLbl.SetChatter(entry.UserName+":", userCol, tip, onUserTap)
+			rw.userLbl.SetChatter(displayName+":", userCol, tip, onUserTap)
 
 			rw.msgLbl.SetText(entry.Text)
 
@@ -841,14 +849,13 @@ func (mw *MainWindow) buildLiveLogWidget() {
 			rw.root.Refresh()
 
 			entryID := entry.ID
-			chatter := entry.UserName
 			entryCopy := entry
-			rw.replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", chatter))
+			rw.replayBtn.SetTooltip(fmt.Sprintf("Replay message from %s aloud", displayName))
 			rw.replayBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
 				mw.Session.ReplayEntry(entryID)
 			}
-			rw.moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", chatter))
+			rw.moreBtn.SetTooltip(fmt.Sprintf("More actions for %s (VIP, Voice, Mute)", displayName))
 			rw.moreBtn.OnTapped = func() {
 				mw.hideTooltip(nil)
 				mw.showChatterActionsMenu(rw.moreBtn, entryCopy)
@@ -861,9 +868,10 @@ func (mw *MainWindow) showChatterActionsMenu(anchor fyne.CanvasObject, entry lis
 	if mw.Window == nil || mw.Window.Canvas() == nil {
 		return
 	}
-	chatter := entry.UserName
+	displayName := entry.EffectiveDisplayName()
+	handle := entry.ProfileHandle()
 	var menuItems []*fyne.MenuItem
-	profURL := listener.ProfileURL(entry.Platform, chatter, entry.UserID)
+	profURL := listener.ProfileURL(entry.Platform, handle, entry.UserID)
 	if profURL != "" {
 		platName := entry.Platform
 		if platName == "" {
@@ -876,15 +884,15 @@ func (mw *MainWindow) showChatterActionsMenu(anchor fyne.CanvasObject, entry lis
 		}))
 		menuItems = append(menuItems, fyne.NewMenuItemSeparator())
 	}
-	vipItem := fyne.NewMenuItem("Toggle Priority VIP / Friend ("+chatter+")", func() {
-		mw.Session.TogglePriorityFriend(chatter)
+	vipItem := fyne.NewMenuItem("Toggle Priority VIP / Friend ("+displayName+")", func() {
+		mw.Session.TogglePriorityFriend(handle)
 		mw.refreshLog()
 	})
-	voiceItem := fyne.NewMenuItem("Assign Neural Voice to "+chatter+"…", func() {
-		mw.showAssignVoiceDialog(chatter)
+	voiceItem := fyne.NewMenuItem("Assign Neural Voice to "+displayName+"…", func() {
+		mw.showAssignVoiceDialog(handle)
 	})
-	muteItem := fyne.NewMenuItem("Mute / Ignore "+chatter, func() {
-		mw.Session.MuteChatter(chatter)
+	muteItem := fyne.NewMenuItem("Mute / Ignore "+displayName, func() {
+		mw.Session.MuteChatter(handle)
 		mw.refreshLog()
 	})
 	menuItems = append(menuItems, vipItem, voiceItem, fyne.NewMenuItemSeparator(), muteItem)
@@ -1479,7 +1487,7 @@ func (mw *MainWindow) updateNowSpeaking(entry *listener.LogEntry) {
 		mw.setStatusBannerText(mw.lastStatusText)
 		return
 	}
-	mw.lastStatusText = fmt.Sprintf("%s (%s) · %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.UserName, entry.Text)
+	mw.lastStatusText = fmt.Sprintf("%s (%s) · %s: %s", entry.Channel, formatPanBadge(entry.Pan), entry.EffectiveDisplayName(), entry.Text)
 	mw.setStatusBannerText(mw.lastStatusText)
 }
 

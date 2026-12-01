@@ -184,6 +184,23 @@ func TestGenerateDocShots(t *testing.T) {
 	mw.refreshLog()
 	mw.updateNowSpeaking(&speakingEntry)
 	captureWindowPNG(t, mw.Window, filepath.Join(outDir, "mini-player.png"))
+
+	// Optional multi-scale long-chat stress shots (150% and 175%) when DOCSHOTS_STRESS_DIR is provided.
+	if stressDir := os.Getenv("DOCSHOTS_STRESS_DIR"); stressDir != "" {
+		mw.ToggleMiniMode()
+		mw.Window.Resize(fyne.NewSize(1280, 800))
+		mw.fontScaleSel.SetSelected("150%")
+		mw.refreshMixerAndLibrary()
+		mw.refreshLog()
+		mw.updateNowSpeaking(&speakingEntry)
+		captureWindowPNG(t, mw.Window, filepath.Join(stressDir, "150%-long-chat.png"))
+
+		mw.fontScaleSel.SetSelected("175%")
+		mw.refreshMixerAndLibrary()
+		mw.refreshLog()
+		mw.updateNowSpeaking(&speakingEntry)
+		captureWindowPNG(t, mw.Window, filepath.Join(stressDir, "175%-long-chat.png"))
+	}
 }
 
 func seedDocShotModels(t *testing.T, kokoroDir string) {
@@ -424,7 +441,7 @@ func seedDocShotChatEvents(sess *listener.Session) {
 				UserName:    "ModNova",
 				DisplayName: "ModNova",
 				Roles:       []string{"moderator"},
-				Text:        "Reminder: tournament bracket predictions close in 5 minutes!",
+				Text:        "Reminder: tournament bracket predictions close in 5 minutes! Check the pinned rules if you are switching between Left and Right co-stream chats tonight.",
 				Raw:         map[string]any{"sender": map[string]any{"identity": map[string]any{"color": "#FBBF24"}}},
 			},
 		},

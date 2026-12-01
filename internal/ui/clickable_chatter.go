@@ -115,12 +115,26 @@ type clickableChatterRenderer struct {
 func (r *clickableChatterRenderer) Destroy() {}
 
 func (r *clickableChatterRenderer) Layout(size fyne.Size) {
-	r.w.canvasTxt.Resize(size)
-	r.w.canvasTxt.Move(fyne.NewPos(0, 0))
+	style := fyne.TextStyle{Bold: true, Underline: r.w.hovered && r.w.onTap != nil}
+	sz := r.w.canvasTxt.TextSize
+	if sz <= 0 {
+		sz = theme.TextSize()
+	}
+	fitted := fitTextEllipsis(r.w.text, size.Width, sz, style)
+	if r.w.canvasTxt.Text != fitted {
+		r.w.canvasTxt.Text = fitted
+		r.w.canvasTxt.Refresh()
+	}
+	txtH := r.w.canvasTxt.MinSize().Height
+	y := max(float32(0), (size.Height-txtH)*0.5)
+	r.w.canvasTxt.Move(fyne.NewPos(0, y))
+	r.w.canvasTxt.Resize(fyne.NewSize(size.Width, txtH))
 }
 
 func (r *clickableChatterRenderer) MinSize() fyne.Size {
-	return r.w.canvasTxt.MinSize()
+	sz := theme.TextSize()
+	full := fyne.MeasureText(r.w.text, sz, fyne.TextStyle{Bold: true})
+	return fyne.NewSize(min(full.Width, float32(64)), full.Height)
 }
 
 func (r *clickableChatterRenderer) Objects() []fyne.CanvasObject {
@@ -132,5 +146,33 @@ func (r *clickableChatterRenderer) Refresh() {
 	r.w.canvasTxt.Color = r.w.textColor
 	r.w.canvasTxt.TextSize = theme.TextSize()
 	r.w.canvasTxt.TextStyle = fyne.TextStyle{Bold: true, Underline: r.w.hovered && r.w.onTap != nil}
+	if size := r.w.Size(); size.Width > 0 {
+		r.w.canvasTxt.Text = fitTextEllipsis(r.w.text, size.Width, r.w.canvasTxt.TextSize, r.w.canvasTxt.TextStyle)
+	}
 	r.w.canvasTxt.Refresh()
+}
+
+func fitTextEllipsis(s string, maxW float32, textSize float32, style fyne.TextStyle) string {
+	if s == "" || maxW <= 0 {
+		return s
+	}
+	if fyne.MeasureText(s, textSize, style).Width <= maxW {
+		return s
+	}
+	runes := []rune(s)
+	const ellipsis = "…"
+	if fyne.MeasureText(ellipsis, textSize, style).Width > maxW {
+		return ellipsis
+	}
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		candidate := string(runes[:mid]) + ellipsis
+		if fyne.MeasureText(candidate, textSize, style).Width <= maxW {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return string(runes[:lo]) + ellipsis
 }

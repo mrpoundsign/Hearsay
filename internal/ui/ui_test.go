@@ -2,8 +2,10 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
@@ -303,5 +305,122 @@ func TestScopedIdentityAndUniqueListHelpers(t *testing.T) {
 	want := []string{"(hi, hello) nana", "nana"}
 	if !slices.Equal(patterns, want) {
 		t.Fatalf("addUniqueListItem = %#v, want %#v", patterns, want)
+	}
+}
+
+func TestLiveLogMultiLineWrappingAndScales(t *testing.T) {
+	a := fynetest.NewTempApp(t)
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+
+	sess := listener.NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+
+	sess.SetConnectorFactory(func(_ string, _ func(ev *chat.Event), onStatus func(status string, detail string)) (listener.SlotConnector, error) {
+		return &noopConnector{onStatus: onStatus}, nil
+	})
+	mockEnum := func() ([]audio.DeviceInfo, error) {
+		return []audio.DeviceInfo{{ID: "dev-1", Name: "Headphones", IsDefault: true}}, nil
+	}
+
+	mw := NewMainWindow(a, sess, mockEnum)
+	mw.Window.Resize(fyne.NewSize(1280, 800))
+	mw.Window.Show()
+
+	// Pause speechWorker so fynetest.DoFromGoroutine does not mutate UI labels concurrently with SetTheme.
+	if !sess.TogglePause() {
+		t.Fatalf("expected TogglePause() to pause session")
+	}
+
+	if err := sess.AddSlot(config.StreamSlotConfig{
+		Platform: "twitch",
+		Channel:  "mocomade",
+		Volume:   1.0,
+	}); err != nil {
+		t.Fatalf("AddSlot: %v", err)
+	}
+
+	shortMsg := "KEKW"
+	mediumMsg := "Audio levels sound super crisp tonight, love the left/right pan separation across both streams."
+	longMsg := "Welcome everyone to tonight's multi-stream co-op session! Remember to check the tournament bracket predictions before round two starts, and let us know in chat if the music level or voice balance needs a tiny tweak at any point during the run."
+	unbrokenURLMsg := "https://www.twitch.tv/super_long_channel_identifier/clip/AmazingPlayWithNoSpaces1234567890"
+
+	for _, ev := range []chat.Event{
+		{Kind: chat.EventKindMessage, Platform: "twitch", Channel: "mocomade", UserName: "ShortUser", Text: shortMsg},
+		{Kind: chat.EventKindMessage, Platform: "twitch", Channel: "mocomade", UserName: "MediumUser", Text: mediumMsg},
+		{Kind: chat.EventKindMessage, Platform: "twitch", Channel: "mocomade", UserName: "ExtremelyLongChatterHandle_2026", Text: longMsg},
+		{Kind: chat.EventKindMessage, Platform: "twitch", Channel: "mocomade", UserName: "LinkUser", Text: unbrokenURLMsg},
+	} {
+		e := ev
+		sess.HandleInboundEvent("twitch:mocomade", &e)
+	}
+
+	// Verify multi-line and monotonic scaling across 100%, 125%, 150%, 175%.
+	var prevLongH float32
+	for _, scaleLabel := range []string{"100%", "125%", "150%", "175%"} {
+		mw.fontScaleSel.SetSelected(scaleLabel)
+		mw.syncLogHeights(580)
+		mw.logLayoutMu.Lock()
+		hURL := mw.lastLogHeights[0]
+		hLong := mw.lastLogHeights[1]
+		hMed := mw.lastLogHeights[2]
+		hShort := mw.lastLogHeights[3]
+		mw.logLayoutMu.Unlock()
+
+		if hLong <= hShort+20 {
+			t.Fatalf("scale %s: expected multi-line height (%v) > single-line (%v)+20", scaleLabel, hLong, hShort)
+		}
+		if hMed <= hShort {
+			t.Fatalf("scale %s: expected 2-line height (%v) > single-line (%v)", scaleLabel, hMed, hShort)
+		}
+		if hURL < hShort {
+			t.Fatalf("scale %s: expected unbroken URL height (%v) >= short (%v)", scaleLabel, hURL, hShort)
+		}
+		if prevLongH > 0 && hLong <= prevLongH {
+			t.Fatalf("scale %s: expected long row height (%v) > previous scale (%v)", scaleLabel, hLong, prevLongH)
+		}
+		prevLongH = hLong
+	}
+
+	// Reset to 100% and verify narrower width increases wrapped height & shifting works when a new short message arrives.
+	mw.fontScaleSel.SetSelected("100%")
+	wideLongH := mw.measureLogRowHeight(longMsg, 580)
+	narrowLongH := mw.measureLogRowHeight(longMsg, 440)
+	if narrowLongH <= wideLongH {
+		t.Fatalf("expected narrow row height (%v) > wide row height (%v)", narrowLongH, wideLongH)
+	}
+
+	// Insert a new 1-line message at index 0 -> previous long message moves cleanly without stale height cache collision.
+	sess.HandleInboundEvent("twitch:mocomade", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mocomade",
+		UserName: "NewestUser",
+		Text:     "GG!",
+	})
+	mw.refreshLog()
+	mw.logLayoutMu.Lock()
+	newestShort := mw.lastLogHeights[0]
+	shiftedURL := mw.lastLogHeights[1]
+	shiftedLong := mw.lastLogHeights[2]
+	mw.logLayoutMu.Unlock()
+	if shiftedLong <= newestShort+20 || shiftedURL < newestShort {
+		t.Fatalf("unexpected heights after new message prepended: newest=%v url=%v long=%v", newestShort, shiftedURL, shiftedLong)
+	}
+
+	// Verify long username truncation fits cleanly inside narrow container widths.
+	fitted := fitTextEllipsis("ExtremelyLongChatterHandle_2026:", 95, theme.TextSize(), fyne.TextStyle{Bold: true})
+	if !strings.HasSuffix(fitted, "…") {
+		t.Fatalf("expected truncated chatter name with ellipsis, got %q", fitted)
+	}
+	if gotW := fyne.MeasureText(fitted, theme.TextSize(), fyne.TextStyle{Bold: true}).Width; gotW > 95 {
+		t.Fatalf("expected fitted width %v <= 95 for %q", gotW, fitted)
+	}
+
+	// Verify Mini Player banner caps ultra-long chat messages cleanly.
+	veryLongBanner := strings.Repeat("SuperLongLiveChatMessage ", 20)
+	mw.setStatusBannerText(veryLongBanner)
+	if gotLen := len([]rune(mw.miniNowSpeakingLbl.Text)); gotLen > 115 || !strings.HasSuffix(mw.miniNowSpeakingLbl.Text, "…") {
+		t.Fatalf("expected Mini Player ticker capped to <=115 runes with ellipsis, got len=%d text=%q", gotLen, mw.miniNowSpeakingLbl.Text)
 	}
 }

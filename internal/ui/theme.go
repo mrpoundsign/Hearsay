@@ -160,31 +160,37 @@ func ApplyUIScale(appObj fyne.App, scaleMode string, fontScale float32, highCont
 
 var (
 	// Standard Hearsay Palette: Obsidian Slate + Chrome White + Emerald Mint Primary
-	colorObsidianBg     = color.NRGBA{R: 0x0F, G: 0x17, B: 0x2A, A: 0xFF} // #0F172A
-	colorSlateSurface   = color.NRGBA{R: 0x1E, G: 0x29, B: 0x3B, A: 0xFF} // #1E293B
-	colorSlateHover     = color.NRGBA{R: 0x26, G: 0x35, B: 0x4D, A: 0xFF} // #26354D
-	colorSlateInput     = color.NRGBA{R: 0x27, G: 0x35, B: 0x49, A: 0xFF} // #273549
-	colorSlateBorder    = color.NRGBA{R: 0x7E, G: 0x8F, B: 0xA6, A: 0xFF} // #7E8FA6 (crisp unchecked boxes & input borders)
-	colorSlateSeparator = color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF} // #334155
-	colorChromeWhite    = color.NRGBA{R: 0xF8, G: 0xFA, B: 0xFC, A: 0xFF} // #F8FAFC
-	colorMutedSlate     = color.NRGBA{R: 0x94, G: 0xA3, B: 0xB8, A: 0xFF} // #94A3B8
-	colorEmeraldPrimary = color.NRGBA{R: 0x34, G: 0xD3, B: 0x99, A: 0xFF} // #34D399 (9.8:1 with Obsidian ink; AAA on dark tabs)
-	colorEmeraldFocus   = color.NRGBA{R: 0x34, G: 0xD3, B: 0x99, A: 0xFF} // #34D399
-	colorDangerRed      = color.NRGBA{R: 0xC8, G: 0x1E, B: 0x1E, A: 0xFF} // #C81E1E (5.7:1 AA+ with white text)
-	colorWarningAmber   = color.NRGBA{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF} // #F59E0B
-	colorPureWhite      = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	colorObsidianBg       = color.NRGBA{R: 0x0F, G: 0x17, B: 0x2A, A: 0xFF} // #0F172A
+	colorSlateSurface     = color.NRGBA{R: 0x1E, G: 0x29, B: 0x3B, A: 0xFF} // #1E293B
+	colorSlateButton      = color.NRGBA{R: 0x2B, G: 0x3B, B: 0x52, A: 0xFF} // #2B3B52 (elevated button surface on cards/modals)
+	colorSlateHover       = color.NRGBA{R: 0x36, G: 0x4A, B: 0x66, A: 0xFF} // #364A66
+	colorSlateInput       = color.NRGBA{R: 0x27, G: 0x35, B: 0x49, A: 0xFF} // #273549
+	colorSlateDisabledBg  = color.NRGBA{R: 0x18, G: 0x23, B: 0x34, A: 0xFF} // #182334
+	colorSlateBorder      = color.NRGBA{R: 0x8B, G: 0x9D, B: 0xB5, A: 0xFF} // #8B9DB5 (crisp unchecked boxes & input borders)
+	colorSlateSeparator   = color.NRGBA{R: 0x3B, G: 0x4D, B: 0x66, A: 0xFF} // #3B4D66
+	colorChromeWhite      = color.NRGBA{R: 0xF8, G: 0xFA, B: 0xFC, A: 0xFF} // #F8FAFC
+	colorSlatePlaceholder = color.NRGBA{R: 0xA8, G: 0xB8, B: 0xCC, A: 0xFF} // #A8B8CC (WCAG AA+ secondary/placeholder text)
+	colorSlateDisabledFg  = color.NRGBA{R: 0x94, G: 0xA3, B: 0xB8, A: 0xFF} // #94A3B8 (legible disabled label on #182334)
+	colorEmeraldPrimary   = color.NRGBA{R: 0x34, G: 0xD3, B: 0x99, A: 0xFF} // #34D399 (9.8:1 with Obsidian ink; AAA on dark tabs)
+	colorEmeraldFocus     = color.NRGBA{R: 0x34, G: 0xD3, B: 0x99, A: 0xFF} // #34D399
+	colorDangerRed        = color.NRGBA{R: 0xC8, G: 0x1E, B: 0x1E, A: 0xFF} // #C81E1E (5.7:1 AA+ with white text)
+	colorWarningAmber     = color.NRGBA{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF} // #F59E0B
+	colorPureWhite        = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	colorModalShadow      = color.NRGBA{R: 0x02, G: 0x06, B: 0x17, A: 0xB8}
 
 	// High-Contrast Accessibility Palette (WCAG AAA 7:1+ contrast)
-	colorHighContrastBg      = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF}
-	colorHighContrastSurface = color.NRGBA{R: 0x16, G: 0x16, B: 0x16, A: 0xFF}
-	colorHighContrastHover   = color.NRGBA{R: 0x27, G: 0x27, B: 0x2A, A: 0xFF}
-	colorHighContrastBorder  = color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF} // #CBD5E1
-	colorHighContrastSep     = color.NRGBA{R: 0x52, G: 0x52, B: 0x5B, A: 0xFF} // #52525B
-	colorHighContrastMuted   = color.NRGBA{R: 0xD1, G: 0xD5, B: 0xDB, A: 0xFF} // #D1D5DB
-	colorHighContrastFg      = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
-	colorHighContrastPrimary = color.NRGBA{R: 0x4A, G: 0xDE, B: 0x80, A: 0xFF} // #4ADE80 (13.2:1 on #000000)
-	colorHighContrastFocus   = color.NRGBA{R: 0xFA, G: 0xCC, B: 0x15, A: 0xFF} // #FACC15
-	colorHighContrastDanger  = color.NRGBA{R: 0xDC, G: 0x26, B: 0x26, A: 0xFF} // #DC2626
+	colorHighContrastBg         = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF}
+	colorHighContrastSurface    = color.NRGBA{R: 0x12, G: 0x12, B: 0x14, A: 0xFF}
+	colorHighContrastButton     = color.NRGBA{R: 0x24, G: 0x24, B: 0x29, A: 0xFF}
+	colorHighContrastHover      = color.NRGBA{R: 0x34, G: 0x34, B: 0x3D, A: 0xFF}
+	colorHighContrastDisabledBg = color.NRGBA{R: 0x0C, G: 0x0C, B: 0x0E, A: 0xFF}
+	colorHighContrastBorder     = color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF} // #CBD5E1
+	colorHighContrastSep        = color.NRGBA{R: 0x64, G: 0x74, B: 0x8B, A: 0xFF} // #64748B
+	colorHighContrastMuted      = color.NRGBA{R: 0xD1, G: 0xD5, B: 0xDB, A: 0xFF} // #D1D5DB
+	colorHighContrastFg         = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	colorHighContrastPrimary    = color.NRGBA{R: 0x4A, G: 0xDE, B: 0x80, A: 0xFF} // #4ADE80 (13.2:1 on #000000)
+	colorHighContrastFocus      = color.NRGBA{R: 0xFA, G: 0xCC, B: 0x15, A: 0xFF} // #FACC15
+	colorHighContrastDanger     = color.NRGBA{R: 0xDC, G: 0x26, B: 0x26, A: 0xFF} // #DC2626
 )
 
 // HearsayTheme implements fyne.Theme with scalable typography (100%–200%) and High-Contrast mode.
@@ -209,8 +215,12 @@ func (t *HearsayTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) colo
 		switch name {
 		case theme.ColorNameBackground:
 			return colorHighContrastBg
-		case theme.ColorNameButton, theme.ColorNameInputBackground, theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground:
+		case theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground:
 			return colorHighContrastSurface
+		case theme.ColorNameButton, theme.ColorNameInputBackground:
+			return colorHighContrastButton
+		case theme.ColorNameDisabledButton:
+			return colorHighContrastDisabledBg
 		case theme.ColorNameHover:
 			return colorHighContrastHover
 		case theme.ColorNameInputBorder:
@@ -218,7 +228,7 @@ func (t *HearsayTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) colo
 		case theme.ColorNameSeparator:
 			return colorHighContrastSep
 		case theme.ColorNameScrollBar:
-			return colorMutedSlate
+			return colorSlateBorder
 		case theme.ColorNameForeground:
 			return colorHighContrastFg
 		case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
@@ -237,14 +247,20 @@ func (t *HearsayTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) colo
 			return colorHighContrastFocus
 		case theme.ColorNameForegroundOnWarning:
 			return colorHighContrastBg
+		case theme.ColorNameShadow:
+			return colorModalShadow
 		}
 	}
 
 	switch name {
 	case theme.ColorNameBackground:
 		return colorObsidianBg
-	case theme.ColorNameButton, theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground:
+	case theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground:
 		return colorSlateSurface
+	case theme.ColorNameButton:
+		return colorSlateButton
+	case theme.ColorNameDisabledButton:
+		return colorSlateDisabledBg
 	case theme.ColorNameHover:
 		return colorSlateHover
 	case theme.ColorNameInputBackground:
@@ -255,8 +271,10 @@ func (t *HearsayTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) colo
 		return colorSlateSeparator
 	case theme.ColorNameForeground:
 		return colorChromeWhite
-	case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
-		return colorMutedSlate
+	case theme.ColorNamePlaceHolder:
+		return colorSlatePlaceholder
+	case theme.ColorNameDisabled:
+		return colorSlateDisabledFg
 	case theme.ColorNamePrimary:
 		return colorEmeraldPrimary
 	case theme.ColorNameForegroundOnPrimary:
@@ -271,6 +289,8 @@ func (t *HearsayTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) colo
 		return colorWarningAmber
 	case theme.ColorNameForegroundOnWarning:
 		return colorObsidianBg
+	case theme.ColorNameShadow:
+		return colorModalShadow
 	default:
 		return theme.DefaultTheme().Color(name, theme.VariantDark)
 	}

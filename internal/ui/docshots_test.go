@@ -40,7 +40,7 @@ func TestGenerateDocShots(t *testing.T) {
 	prevResolveModelDir := resolveModelDir
 	prevFormatModelDirDisplay := formatModelDirDisplay
 	resolveModelDir = func() string { return kokoroDir }
-	formatModelDirDisplay = func(string) string { return `%LOCALAPPDATA%\TownCrier\models\kokoro-en` }
+	formatModelDirDisplay = func(string) string { return "Local AppData / TownCrier / models" }
 	t.Cleanup(func() {
 		resolveModelDir = prevResolveModelDir
 		formatModelDirDisplay = prevFormatModelDirDisplay
@@ -178,9 +178,9 @@ func TestGenerateDocShots(t *testing.T) {
 	mw.highContrastCk.SetChecked(false)
 	mw.fontScaleSel.SetSelected("100%")
 
-	// 9. Compact Mini Player (480x320)
+	// 9. Compact Mini Player (500x415)
 	mw.ToggleMiniMode()
-	mw.Window.Resize(fyne.NewSize(480, 320))
+	mw.Window.Resize(fyne.NewSize(500, 415))
 	mw.refreshLog()
 	mw.updateNowSpeaking(&speakingEntry)
 	captureWindowPNG(t, mw.Window, filepath.Join(outDir, "mini-player.png"))
@@ -244,7 +244,7 @@ func seedDocShotConfig() *config.Config {
 	cfg.Identity.IgnoredChatters = []string{"SpamBot9000"}
 	cfg.Identity.ChatterVoices = map[string]string{
 		"mocomade":     "supertonic:m2",
-		"starlightkai": "kokoro:af_bella",
+		"starlightkai": "af_bella",
 	}
 	cfg.Identity.ChatterSpeeds = map[string]float64{
 		"mocomade":     1.15,

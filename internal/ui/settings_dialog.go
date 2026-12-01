@@ -171,11 +171,11 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		mw,
 		&myUsernames,
 		scopedListEditorConfig{
-			platOptions: []string{"All Platforms", "Twitch", "YouTube", "Kick", "TikTok"},
-			defaultPlat: "All Platforms",
-			placeholder: "Enter username (no @ needed)",
-			addLabel:    "Add",
-			addTip:      "Add your username for the selected platform",
+			platOptions:  []string{"All Platforms", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat:  "All Platforms",
+			placeholder:  "Enter username...",
+			addLabel:     "Add",
+			addTip:       "Add your username for the selected platform",
 			emptyText:    "No usernames added yet.",
 			cols:         2,
 			showAllBadge: true,
@@ -185,26 +185,28 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		mw,
 		&priorityUsers,
 		scopedListEditorConfig{
-			platOptions: []string{"All", "Twitch", "YouTube", "Kick", "TikTok"},
-			defaultPlat: "All",
-			placeholder: "Username",
-			addLabel:    "",
-			addTip:      "Add Priority VIP / Friend username",
-			emptyText:   "No VIPs or friends added yet.",
-			cols:        2,
+			platOptions:  []string{"All Platforms", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat:  "All Platforms",
+			placeholder:  "Enter username...",
+			addLabel:     "Add",
+			addTip:       "Add Priority VIP / Friend username",
+			emptyText:    "No VIPs or friends added yet.",
+			cols:         1,
+			showAllBadge: true,
 		},
 	)
 	ignoredAddBar, ignoredListBox, flushIgnored := buildScopedIdentityEditor(
 		mw,
 		&ignoredUsers,
 		scopedListEditorConfig{
-			platOptions: []string{"All", "Twitch", "YouTube", "Kick", "TikTok"},
-			defaultPlat: "All",
-			placeholder: "Username",
-			addLabel:    "",
-			addTip:      "Add muted chatter username",
-			emptyText:   "No muted chatters added yet.",
-			cols:        2,
+			platOptions:  []string{"All Platforms", "Twitch", "YouTube", "Kick", "TikTok"},
+			defaultPlat:  "All Platforms",
+			placeholder:  "Enter username...",
+			addLabel:     "Add",
+			addTip:       "Add muted chatter username",
+			emptyText:    "No muted chatters added yet.",
+			cols:         1,
+			showAllBadge: true,
 		},
 	)
 
@@ -274,7 +276,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		modelRows.Add(row)
 	}
 
-	packStatusLbl := widget.NewLabel("Shared Models Dir: " + formatModelDirDisplay(modelDir))
+	packStatusLbl := widget.NewLabel("Shared with TownCrier · " + formatModelDirDisplay(modelDir))
 	packStatusLbl.Truncation = fyne.TextTruncateEllipsis
 	packProgress := widget.NewProgressBar()
 	packProgress.Hide()
@@ -364,7 +366,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	}
 	rebuildChatterVoiceRows()
 
-	addChatterVoiceBtn := mw.newTipBtn("Assign", theme.ContentAddIcon(), "Assign selected voice and speed multiplier to this username", func() {
+	addChatterVoiceBtn := mw.newTipBtn("Add", theme.ContentAddIcon(), "Assign selected voice and speed multiplier to this username", func() {
 		u := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(chatterAssignUserEntry.Text), "@"))
 		if u == "" {
 			return
@@ -389,6 +391,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	permittedVoicesLbl := widget.NewLabel(formatPermittedVoicesSummary(cfg.Audio.EffectiveEnabledModels(), disabledChatterVoices))
 
 	checkPackUpdatesBtn := mw.newTipBtn("Check Updates", theme.ViewRefreshIcon(), "Check GitHub Releases for updated neural TTS voice model weights", nil)
+	checkPackUpdatesBtn.Importance = widget.MediumImportance
 	updatePacksBtn := mw.newTipBtn("Update Models", theme.UploadIcon(), "Download and install updated voice model packs", nil)
 	updatePacksBtn.Importance = widget.HighImportance
 
@@ -486,7 +489,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		}()
 	}
 
-	applyPacksBtn := mw.newTipBtn("Download & Load Selected", theme.DownloadIcon(), "Download any missing model packs and hot-reload the TTS engine", nil)
+	applyPacksBtn := mw.newTipBtn("Apply Selected Packs", theme.DownloadIcon(), "Download any missing selected model packs and hot-reload the TTS engine", nil)
 	applyPacksBtn.Importance = widget.MediumImportance
 	applyPacksBtn.OnTapped = func() {
 		var selectedModels []string
@@ -816,13 +819,11 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	hc := cfg.Accessibility.HighContrast
 	voicesSelectionCard := newCompactSurfaceCard(newTightVBox(4,
 		widget.NewLabelWithStyle("Voice Selection & Auto-Assignment", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		container.NewBorder(nil, nil, widget.NewLabel("Audio Output:"), dlgDeviceRefreshBtn, dlgDeviceSel),
-		container.NewBorder(nil, nil, widget.NewLabel("Default Voice:"), previewDefaultBtn, defaultVoiceSel),
+		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Audio Output:")), newMinWidth(136, dlgDeviceRefreshBtn), dlgDeviceSel),
+		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Default Voice:")), newMinWidth(136, previewDefaultBtn), defaultVoiceSel),
 		container.NewGridWithColumns(2, hashVoicesCk, smartGenderCk),
-		newWeightedTwoCol(0.40, 12,
-			container.NewBorder(nil, nil, widget.NewLabel("Unknown Gender:"), nil, newMinWidth(165, unknownGenderSel)),
-			container.NewBorder(nil, nil, widget.NewLabel("Pool:"), permittedVoicesBtn, permittedVoicesLbl),
-		),
+		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Unknown Gender:")), nil, newMinWidth(200, unknownGenderSel)),
+		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Voice Pool:")), newMinWidth(136, permittedVoicesBtn), permittedVoicesLbl),
 	), hc)
 
 	voicePacksCard := newCompactSurfaceCard(newTightVBox(4,
@@ -833,7 +834,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		packStatusLbl,
 	), hc)
 
-	coalescenceCard := newCompactSurfaceCard(container.NewVBox(
+	coalescenceCard := newCompactSurfaceCard(newTightVBox(4,
 		widget.NewLabelWithStyle("Speech Coalescence & Formatting", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		container.NewGridWithColumns(2,
 			speakNamesCk, naturalizeNamesCk,
@@ -854,11 +855,10 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			ignoreKnownBotsCk, skipSpamCk,
 			dedupeCopypastaCk, speakNoTextCk,
 		),
-		newWeightedTwoCol(0.45, 14,
-			ignoreBotCmdsCk,
-			container.NewBorder(nil, nil, nil, addBotPrefixBtn, botPrefixEntry),
-		),
-		container.NewBorder(nil, nil, widget.NewLabel("Active Prefixes:"), nil, botPrefixesBox),
+		widget.NewSeparator(),
+		container.NewBorder(nil, nil, ignoreBotCmdsCk, addBotPrefixBtn, container.NewBorder(nil, nil, newHSpacer(10), nil, botPrefixEntry)),
+		insetPad(0, 0, 2, 0, container.NewBorder(nil, nil, widget.NewLabel("Active Prefixes:"), nil, botPrefixesBox)),
+		widget.NewSeparator(),
 		newWeightedTwoCol(0.50, 14,
 			container.NewBorder(nil, nil, widget.NewLabel("Chatter Cooldown (s):"), nil, cooldownEntry),
 			container.NewBorder(nil, nil, widget.NewLabel("Global Pacing (ms):"), nil, pacingEntry),
@@ -885,6 +885,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			myUserAddBar,
 			myUsersListBox,
 		),
+		widget.NewSeparator(),
 		newWeightedTwoCol(0.50, 14, priorityCol, mutedCol),
 	), hc)
 
@@ -942,7 +943,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		container.NewTabItem("Updates", container.NewVScroll(insetPad(6, 14, 10, 6, updatesCard))),
 	)
 
-	d := dialog.NewCustomConfirm("Hearsay Settings & Voices", "Save Changes", "Cancel", tabs, func(save bool) {
+	d := dialog.NewCustomConfirm("Hearsay Settings & Voices", "Save Changes", "Cancel", container.NewBorder(nil, widget.NewSeparator(), nil, nil, tabs), func(save bool) {
 		if !save {
 			return
 		}
@@ -1075,7 +1076,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	if tabIndex >= 0 && tabIndex < len(tabs.Items) {
 		tabs.SelectIndex(tabIndex)
 	}
-	d.Resize(fyne.NewSize(820, 745))
+	d.Resize(fyne.NewSize(820, 760))
 	d.Show()
 	return tabs
 }
@@ -1145,7 +1146,7 @@ func buildScopedIdentityEditor(
 				if it.Platform != "" {
 					icon = assets.PlatformIcon(it.Platform)
 				} else if cfg.showAllBadge {
-					badge = "All"
+					badge = "ALL"
 				}
 				chip, _ := newRemovableChip(icon, badge, it.Name, func() {
 					*items = slices.Delete(*items, idx, idx+1)
@@ -1175,11 +1176,7 @@ func buildScopedIdentityEditor(
 	addBtn.Importance = widget.MediumImportance
 	entry.OnSubmitted = func(_ string) { flushPending() }
 
-	platMinW := float32(78)
-	if cfg.showAllBadge {
-		platMinW = 128
-	}
-	addBar = container.NewBorder(nil, nil, newMinWidth(platMinW, platSel), addBtn, entry)
+	addBar = container.NewBorder(nil, nil, newMinWidth(114, platSel), addBtn, entry)
 	rebuild()
 	return addBar, listBox, flushPending
 }
@@ -1367,12 +1364,12 @@ func showPermittedVoicesDialog(
 			switch chat.ClassifyVoiceGender(vid) {
 			case chat.GenderFeminine:
 				genderTag = "Feminine"
-				pillBg = color.NRGBA{R: 0x2E, G: 0x24, B: 0x47, A: 0xFF}
-				pillFg = color.NRGBA{R: 0xC4, G: 0xB5, B: 0xFD, A: 0xFF}
+				pillBg = color.NRGBA{R: 0x3B, G: 0x28, B: 0x66, A: 0xFF}
+				pillFg = color.NRGBA{R: 0xE9, G: 0xD5, B: 0xFF, A: 0xFF}
 			case chat.GenderMasculine:
 				genderTag = "Masculine"
-				pillBg = color.NRGBA{R: 0x1C, G: 0x31, B: 0x47, A: 0xFF}
-				pillFg = color.NRGBA{R: 0x93, G: 0xC5, B: 0xFD, A: 0xFF}
+				pillBg = color.NRGBA{R: 0x1E, G: 0x3A, B: 0x5F, A: 0xFF}
+				pillFg = color.NRGBA{R: 0xBF, G: 0xDB, B: 0xFE, A: 0xFF}
 			}
 
 			ck := widget.NewCheck(vo.Label, func(_ bool) {
@@ -1389,7 +1386,7 @@ func showPermittedVoicesDialog(
 					onPreview(vid)
 				}
 			})
-			prevBtn.Importance = widget.MediumImportance
+			prevBtn.Importance = widget.LowImportance
 			rightControls := container.NewHBox(container.NewCenter(genderPill), prevBtn)
 			row := container.NewBorder(nil, nil, nil, rightControls, ck)
 			listBox.Add(row)
@@ -1470,7 +1467,7 @@ func showPermittedVoicesDialog(
 		nil,
 		nil,
 		nil,
-		container.NewHBox(selectAllBtn, deselectAllBtn),
+		container.NewHBox(selectAllBtn, newHSpacer(4), deselectAllBtn),
 		summaryLbl,
 	)
 	filterBar := container.NewBorder(nil, nil, nil, genderSel, searchEntry)

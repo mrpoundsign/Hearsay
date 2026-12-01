@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"math"
+	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -234,7 +235,7 @@ func newPillBadge(label string, bg, fg color.Color) fyne.CanvasObject {
 	rect.CornerRadius = 5
 	txt := canvas.NewText(label, fg)
 	txt.TextStyle = fyne.TextStyle{Bold: true}
-	txt.TextSize = max(10, theme.TextSize()*0.78)
+	txt.TextSize = max(11, theme.TextSize()*0.78)
 	txt.Alignment = fyne.TextAlignCenter
 	return container.NewStack(rect, insetPad(2, 7, 2, 7, container.NewCenter(txt)))
 }
@@ -255,7 +256,7 @@ func newPillBadgeWidget() *pillBadgeWidget {
 	bg.CornerRadius = 5
 	txt := canvas.NewText("", color.NRGBA{R: 0xF8, G: 0xFA, B: 0xFC, A: 0xFF})
 	txt.TextStyle = fyne.TextStyle{Bold: true}
-	txt.TextSize = max(10, theme.TextSize()*0.76)
+	txt.TextSize = max(11, theme.TextSize()*0.76)
 	txt.Alignment = fyne.TextAlignCenter
 	pill := container.NewStack(bg, insetPad(2, 6, 2, 6, container.NewCenter(txt)))
 
@@ -294,12 +295,27 @@ func (p *pillBadgeWidget) SetPill(label string, bg, fg color.Color) {
 	p.bg.Refresh()
 	p.txt.Text = label
 	p.txt.Color = fg
-	p.txt.TextSize = max(10, theme.TextSize()*0.76)
+	p.txt.TextSize = max(11, theme.TextSize()*0.76)
 	p.txt.Refresh()
 	p.pill.Show()
 	p.pill.Refresh()
 	p.box.Refresh()
 	p.Refresh()
+}
+
+func platformAccentColor(platform string) color.Color {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "twitch":
+		return color.NRGBA{R: 0x91, G: 0x46, B: 0xFF, A: 0xFF}
+	case "youtube":
+		return color.NRGBA{R: 0xFF, G: 0x33, B: 0x33, A: 0xFF}
+	case "kick":
+		return color.NRGBA{R: 0x53, G: 0xFC, B: 0x18, A: 0xFF}
+	case "tiktok":
+		return color.NRGBA{R: 0x25, G: 0xF4, B: 0xEE, A: 0xFF}
+	default:
+		return color.NRGBA{R: 0x34, G: 0xD3, B: 0x99, A: 0xFF}
+	}
 }
 
 func newStatusDot(col color.Color, size float32) fyne.CanvasObject {
@@ -331,13 +347,13 @@ func newRemovableChip(icon fyne.Resource, badgeText string, label string, onRemo
 		img := canvas.NewImageFromResource(icon)
 		img.FillMode = canvas.ImageFillContain
 		img.SetMinSize(fyne.NewSize(16, 16))
-		leading = container.NewCenter(img)
+		leading = newMinWidth(28, container.NewCenter(img))
 	case badgeText != "":
-		leading = container.NewCenter(newPillBadge(
+		leading = newMinWidth(28, container.NewCenter(newPillBadge(
 			badgeText,
 			color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF},
 			color.NRGBA{R: 0xE2, G: 0xE8, B: 0xF0, A: 0xFF},
-		))
+		)))
 	}
 
 	lbl := widget.NewLabel(label)

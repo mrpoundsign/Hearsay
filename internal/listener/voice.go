@@ -40,10 +40,13 @@ var DefaultChatterColorPalette = []string{
 }
 
 func chatterName(ev chat.Event) string {
-	if strings.TrimSpace(ev.DisplayName) != "" {
+	if chat.HasVisibleText(ev.DisplayName) {
 		return strings.TrimSpace(ev.DisplayName)
 	}
-	return strings.TrimSpace(ev.UserName)
+	if chat.HasVisibleText(ev.UserName) {
+		return strings.TrimSpace(ev.UserName)
+	}
+	return ""
 }
 
 func speakerKey(ev chat.Event) string {

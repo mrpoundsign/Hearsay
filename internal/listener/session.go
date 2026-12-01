@@ -69,10 +69,13 @@ type LogEntry struct {
 
 // EffectiveDisplayName returns the human-readable chatter display name, falling back to UserName.
 func (e LogEntry) EffectiveDisplayName() string {
-	if dn := strings.TrimSpace(e.DisplayName); dn != "" {
-		return dn
+	if chat.HasVisibleText(e.DisplayName) {
+		return strings.TrimSpace(e.DisplayName)
 	}
-	return strings.TrimSpace(e.UserName)
+	if chat.HasVisibleText(e.UserName) {
+		return strings.TrimSpace(e.UserName)
+	}
+	return ""
 }
 
 // ProfileHandle returns the canonical platform login/@handle for profile linking and overrides, falling back to DisplayName.
@@ -750,6 +753,9 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	userColor := ResolveChatterColorHex(slotCfg.Platform, displayName, ExtractUserColor(*ev))
 
 	if !eval.Allow {
+		if eval.Reason == "no_text_event" && strings.TrimSpace(ev.Text) == "" {
+			return
+		}
 		s.appendLogEntry(LogEntry{
 			ID:                entryID,
 			SlotID:            slotCfg.SlotID(),

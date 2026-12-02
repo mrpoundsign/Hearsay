@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Kokoro International Voice Pack Count**:
+  - Updated the Kokoro International voice pack summary label in Settings from 25 to 26 multilingual voices to match the corrected Kokoro v1.0 voice catalog (including `zm_yunxia`).
+
+---
+
 ## v0.1.0 — 2026-12-01
 
 ### Changed

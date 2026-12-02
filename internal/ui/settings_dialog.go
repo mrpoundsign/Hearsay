@@ -1086,7 +1086,7 @@ func packShortSummary(spec tts.ModelFamilySpec) string {
 	case tts.ModelKokoro:
 		return "28 EN voices · Highest naturalness"
 	case tts.ModelKokoroIntl:
-		return "25 multilingual voices · Shares Kokoro"
+		return "26 multilingual voices · Shares Kokoro"
 	case tts.ModelSupertonic:
 		return "10 voices · Ultra-fast CPU default"
 	case tts.ModelKittenMini:

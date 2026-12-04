@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+- **Rotating `.zip` Application Logging (`internal/logging`, `cmd/hearsay`)**:
+  - Switched `hearsay.log` to the shared rotating `.zip` logger (`TownCrier/pkg/logging`) with 10 MB rollover, 5 retained `.zip` backups, and 30-day age pruning.
+  - Added `-log-cwd` / `--log-cwd` CLI flag for tests/debugging to opt into mirroring rotating logs to `hearsay.log` in the current working directory.
+
+### Changed
+- **Logging Storage (`internal/logging`)**:
+  - Removed the default duplicate `./hearsay.log` mirror in the current working directory; logs now persist exclusively in `%APPDATA%\com.github.mrpoundsign.hearsay\logs\` (unless `-log` or `-log-cwd` is passed) alongside `stderr`.
+
 ### Fixed
 - **Kokoro International Voice Pack Count**:
   - Updated the Kokoro International voice pack summary label in Settings from 25 to 26 multilingual voices to match the corrected Kokoro v1.0 voice catalog (including `zm_yunxia`).

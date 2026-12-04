@@ -18,6 +18,7 @@ import (
 	"github.com/mrpoundsign/Hearsay/internal/logging"
 	"github.com/mrpoundsign/Hearsay/internal/ui"
 	"github.com/mrpoundsign/TownCrier/pkg/audio"
+	pkglogging "github.com/mrpoundsign/TownCrier/pkg/logging"
 	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
 
@@ -42,7 +43,8 @@ func main() {
 }
 
 func run() error {
-	logPath, err := logging.Init(parseLogFlagEarly())
+	earlyLogCWD := pkglogging.ParseLogCWDFlag(os.Args)
+	logPath, err := logging.InitWithMirror(parseLogFlagEarly(), earlyLogCWD)
 	if err != nil {
 		log.Printf("Warning: failed to initialize persistent log file: %v", err)
 	} else {
@@ -53,9 +55,11 @@ func run() error {
 
 	flag.CommandLine.SetOutput(log.Writer())
 	logFlag := flag.String("log", "", "Path to custom log file")
+	logCWDFlag := flag.Bool("log-cwd", false, "Also mirror logs to hearsay.log in the current working directory (for testing)")
 	tuneFlag := flag.String("tune", "", "Stream URL or platform:channel to tune into on launch")
 	flag.Parse()
 	_ = logFlag
+	_ = logCWDFlag
 
 	if os.Getenv("FYNE_DISABLE_DPI_DETECTION") == "" && os.Getenv("FYNE_SCALE") == "" {
 		initialUIScale := ui.UIScale100

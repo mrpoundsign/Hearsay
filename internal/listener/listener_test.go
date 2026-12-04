@@ -2,6 +2,7 @@ package listener
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/mrpoundsign/Hearsay/internal/config"
 	"github.com/mrpoundsign/TownCrier/pkg/audio"
 	"github.com/mrpoundsign/TownCrier/pkg/chat"
+	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
 
 func TestParseTargetInput(t *testing.T) {
@@ -734,5 +736,89 @@ func TestHandleInboundEvent_InvisibleDisplayNameFallsBackToHandle(t *testing.T) 
 	}
 	if got := logs[0].EffectiveDisplayName(); got != "neukenleven" {
 		t.Errorf("EffectiveDisplayName() = %q, want %q", got, "neukenleven")
+	}
+}
+
+func TestSessionCollisionAvoidanceReservedAndAutoBlends(t *testing.T) {
+	t.Cleanup(func() {
+		tts.SetAutoVoiceBlends(nil)
+		tts.SetCustomVoiceBlends(nil)
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Audio.EnabledModels = []string{tts.ModelSupertonic}
+	cfg.Audio.DefaultVoice = "supertonic:f1"
+	cfg.Audio.HashChatterVoices = true
+	cfg.Audio.SmartGenderVoices = true
+	cfg.Audio.AutoBlendCount = 10
+	cfg.Audio.AvoidReservedChatterVoices = true
+	cfg.Identity.ChatterVoices["twitch:regular"] = "supertonic:m2"
+
+	tts.SetAutoVoiceBlends(tts.EffectiveAutoBlends(
+		cfg.Audio.EffectiveEnabledModels(),
+		cfg.Audio.DisabledChatterVoices,
+		cfg.Audio.HashChatterVoices,
+		cfg.Audio.AutoBlendCount,
+	))
+
+	// Find two handles that collide on supertonic:f1 in raw stateless hashing.
+	pool := append([]string{}, DefaultSupertonicVoicePool...)
+	pool = append(pool, tts.AutoVoiceIDsForModels(cfg.Audio.EffectiveEnabledModels())...)
+	var colliders []string
+	for i := range 400 {
+		cand := fmt.Sprintf("lady_hearsay_%d", i)
+		if chat.SelectSmartChatterVoice("twitch", cand, cand, pool, "supertonic:f1", true, "balanced", nil) == "supertonic:f1" {
+			colliders = append(colliders, cand)
+			if len(colliders) == 2 {
+				break
+			}
+		}
+	}
+	if len(colliders) < 2 {
+		t.Fatalf("failed to find two colliding handles for supertonic:f1")
+	}
+
+	store := config.NewMemoryStore()
+	_ = store.Save(cfg)
+	sess := NewSession(cfg, store)
+	t.Cleanup(func() { _ = sess.Close() })
+	sess.SetPlayer(&mockPlayer{})
+	sess.SetEngine(&mockTTSEngine{})
+	sess.SetConnectorFactory(func(platform string, onEvent func(*chat.Event), onStatus func(string, string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "twitch",
+		Channel:  "streamer_a",
+		Volume:   1.0,
+	})
+
+	sess.HandleInboundEvent("twitch:streamer_a", &chat.Event{
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "streamer_a",
+		UserName:    colliders[0],
+		DisplayName: colliders[0],
+		Text:        "first message",
+	})
+	sess.HandleInboundEvent("twitch:streamer_a", &chat.Event{
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "streamer_a",
+		UserName:    colliders[1],
+		DisplayName: colliders[1],
+		Text:        "second message",
+	})
+
+	logs := sess.LogSnapshot()
+	if len(logs) != 2 {
+		t.Fatalf("expected 2 log entries, got %d", len(logs))
+	}
+	v1, v2 := logs[0].VoiceID, logs[1].VoiceID
+	if v1 == "supertonic:f1" || v2 == "supertonic:f1" {
+		t.Fatalf("expected reserved default voice supertonic:f1 to be avoided, got (%q, %q)", v1, v2)
+	}
+	if v1 == v2 {
+		t.Fatalf("expected colliding chatters in session to get distinct voices, both got %q", v1)
 	}
 }

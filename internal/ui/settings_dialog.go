@@ -20,6 +20,7 @@ import (
 	"github.com/mrpoundsign/Hearsay/assets"
 	"github.com/mrpoundsign/Hearsay/internal/config"
 	"github.com/mrpoundsign/TownCrier/pkg/chat"
+	tcConfig "github.com/mrpoundsign/TownCrier/pkg/config"
 	"github.com/mrpoundsign/TownCrier/pkg/translate"
 	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
@@ -107,6 +108,7 @@ var unknownGenderOptions = []string{
 	"Balanced (50/50)",
 	"Prefer Feminine Voices",
 	"Prefer Masculine Voices",
+	"Prefer Neutral / Blended Voices",
 	"Use Default Voice",
 }
 
@@ -116,6 +118,8 @@ func unknownGenderPolicyToLabel(policy string) string {
 		return "Prefer Feminine Voices"
 	case "prefer_masculine":
 		return "Prefer Masculine Voices"
+	case "prefer_neutral":
+		return "Prefer Neutral / Blended Voices"
 	case "default_voice":
 		return "Use Default Voice"
 	default:
@@ -129,6 +133,8 @@ func labelToUnknownGenderPolicy(lbl string) string {
 		return "prefer_feminine"
 	case "Prefer Masculine Voices":
 		return "prefer_masculine"
+	case "Prefer Neutral / Blended Voices":
+		return "prefer_neutral"
 	case "Use Default Voice":
 		return "default_voice"
 	default:
@@ -260,9 +266,15 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		}
 	}
 
+	var syncAutoBlendUI func(count int)
+
 	for _, spec := range tts.AllModelFamilies {
 		famSpec := spec
-		chk := widget.NewCheck(famSpec.ShortName, nil)
+		chk := widget.NewCheck(famSpec.ShortName, func(_ bool) {
+			if syncAutoBlendUI != nil {
+				syncAutoBlendUI(-1)
+			}
+		})
 		chk.SetChecked(enabledSet[famSpec.ID])
 		modelChecks[famSpec.ID] = chk
 
@@ -563,6 +575,75 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		return sel
 	}
 
+	avoidReservedCk := widget.NewCheck("Avoid default & override voices for newcomers", nil)
+	avoidReservedCk.SetChecked(cfg.Audio.AvoidReservedChatterVoices)
+
+	autoBlendValLbl := widget.NewLabel("")
+	autoBlendValLbl.Truncation = fyne.TextTruncateEllipsis
+
+	autoBlendSlider := widget.NewSlider(0, float64(tcConfig.MaxAutoBlendCount))
+	autoBlendSlider.Step = float64(tcConfig.AutoBlendStep)
+	autoBlendSlider.SetValue(float64(tcConfig.NormalizeAutoBlendCount(cfg.Audio.AutoBlendCount)))
+
+	var hashVoicesCk *widget.Check
+	var viewAutoBlendsBtn *TooltipButton
+	syncAutoBlendUI = func(count int) {
+		if count < 0 {
+			count = tcConfig.NormalizeAutoBlendCount(int(math.Round(autoBlendSlider.Value)))
+		}
+		models := currentSelectedModels()
+		hasBlendable := tts.HasBlendCapableModel(models)
+		hashOn := hashVoicesCk != nil && hashVoicesCk.Checked
+
+		switch {
+		case !hasBlendable:
+			autoBlendValLbl.SetText("Unavailable (enable Kokoro or Supertonic)")
+		case count <= 0:
+			autoBlendValLbl.SetText("0 (Off)")
+		default:
+			actual, ramMB, diskMB := tts.EstimateAutoBlendFootprint(models, disabledChatterVoices, count)
+			switch {
+			case actual <= 0:
+				autoBlendValLbl.SetText("0 (no blendable pairs)")
+			case !hashOn:
+				autoBlendValLbl.SetText(fmt.Sprintf("%d voices (~%.1f MB RAM, ~%.1f MB disk) [inactive]", actual, ramMB, diskMB))
+			default:
+				autoBlendValLbl.SetText(fmt.Sprintf("%d voices (~%.1f MB RAM, ~%.1f MB disk)", actual, ramMB, diskMB))
+			}
+		}
+
+		if hashOn && hasBlendable {
+			autoBlendSlider.Enable()
+		} else {
+			autoBlendSlider.Disable()
+		}
+		if viewAutoBlendsBtn != nil {
+			if hashOn && hasBlendable && count > 0 {
+				viewAutoBlendsBtn.Enable()
+			} else {
+				viewAutoBlendsBtn.Disable()
+			}
+		}
+	}
+
+	viewAutoBlendsBtn = mw.newTipBtn("View Blends...", theme.VisibilityIcon(), "Inspect and preview the generated pre-compiled blended voices", func() {
+		cnt := tcConfig.NormalizeAutoBlendCount(int(math.Round(autoBlendSlider.Value)))
+		showAutoBlendsDialog(
+			mw.Window,
+			currentSelectedModels(),
+			disabledChatterVoices,
+			cnt,
+			func(vid string) {
+				mw.Session.PreviewVoice(vid, "Hello from Hearsay! Ready to read live chat aloud.")
+			},
+		)
+	})
+	viewAutoBlendsBtn.Importance = widget.MediumImportance
+
+	autoBlendSlider.OnChanged = func(val float64) {
+		syncAutoBlendUI(tcConfig.NormalizeAutoBlendCount(int(math.Round(val))))
+	}
+
 	permittedVoicesBtn := mw.newTipBtn("Select Voices...", theme.ListIcon(), "Choose which voices are permitted for automatic chatter voice assignment", func() {
 		showPermittedVoicesDialog(
 			mw.Window,
@@ -574,6 +655,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			func(updatedDisabled []string) {
 				disabledChatterVoices = slices.Clone(updatedDisabled)
 				permittedVoicesLbl.SetText(formatPermittedVoicesSummary(currentSelectedModels(), disabledChatterVoices))
+				syncAutoBlendUI(-1)
 			},
 		)
 	})
@@ -591,10 +673,11 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	})
 	smartGenderCk.SetChecked(cfg.Audio.SmartGenderVoices)
 
-	hashVoicesCk := widget.NewCheck("Auto-assign unique neural voice per chatter", func(b bool) {
+	hashVoicesCk = widget.NewCheck("Auto-assign unique neural voice per chatter", func(b bool) {
 		if b {
 			smartGenderCk.Enable()
 			permittedVoicesBtn.Enable()
+			avoidReservedCk.Enable()
 			if smartGenderCk.Checked {
 				unknownGenderSel.Enable()
 			} else {
@@ -604,16 +687,20 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			smartGenderCk.Disable()
 			unknownGenderSel.Disable()
 			permittedVoicesBtn.Disable()
+			avoidReservedCk.Disable()
 		}
+		syncAutoBlendUI(-1)
 	})
 	hashVoicesCk.SetChecked(cfg.Audio.HashChatterVoices)
 	if !cfg.Audio.HashChatterVoices {
 		smartGenderCk.Disable()
 		unknownGenderSel.Disable()
 		permittedVoicesBtn.Disable()
+		avoidReservedCk.Disable()
 	} else if !cfg.Audio.SmartGenderVoices {
 		unknownGenderSel.Disable()
 	}
+	syncAutoBlendUI(-1)
 
 	speakSwitchCk := widget.NewCheck("Announce channel on switch", nil)
 	speakSwitchCk.SetChecked(cfg.Audio.SpeakChannelOnSwitch)
@@ -822,8 +909,10 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Audio Output:")), newMinWidth(136, dlgDeviceRefreshBtn), dlgDeviceSel),
 		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Default Voice:")), newMinWidth(136, previewDefaultBtn), defaultVoiceSel),
 		container.NewGridWithColumns(2, hashVoicesCk, smartGenderCk),
+		avoidReservedCk,
 		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Unknown Gender:")), nil, newMinWidth(200, unknownGenderSel)),
 		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Voice Pool:")), newMinWidth(136, permittedVoicesBtn), permittedVoicesLbl),
+		container.NewBorder(nil, nil, newMinWidth(118, widget.NewLabel("Blended Pool:")), container.NewHBox(newMinWidth(210, autoBlendValLbl), newHSpacer(4), viewAutoBlendsBtn), autoBlendSlider),
 	), hc)
 
 	voicePacksCard := newCompactSurfaceCard(newTightVBox(4,
@@ -961,8 +1050,13 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			defVoiceID = tts.VoiceIDFromLabel(defaultVoiceSel.Selected)
 		}
 
-		prevModels := slices.Clone(mw.Session.ConfigSnapshot().Audio.EffectiveEnabledModels())
+		prevSnap := mw.Session.ConfigSnapshot()
+		prevModels := slices.Clone(prevSnap.Audio.EffectiveEnabledModels())
 		modelsChanged := !slices.Equal(prevModels, selectedModels)
+		newAutoBlendCount := tcConfig.NormalizeAutoBlendCount(int(math.Round(autoBlendSlider.Value)))
+		blendsChanged := prevSnap.Audio.AutoBlendCount != newAutoBlendCount ||
+			prevSnap.Audio.HashChatterVoices != hashVoicesCk.Checked ||
+			!slices.Equal(prevSnap.Audio.DisabledChatterVoices, disabledChatterVoices)
 		needsReload := modelsChanged || mw.Session.Engine() == nil
 		if !needsReload {
 			for _, m := range selectedModels {
@@ -995,6 +1089,8 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			c.Audio.SmartGenderVoices = smartGenderCk.Checked
 			c.Audio.UnknownGenderPolicy = labelToUnknownGenderPolicy(unknownGenderSel.Selected)
 			c.Audio.DisabledChatterVoices = slices.Clone(disabledChatterVoices)
+			c.Audio.AutoBlendCount = newAutoBlendCount
+			c.Audio.AvoidReservedChatterVoices = avoidReservedCk.Checked
 			c.Audio.SpeakChannelOnSwitch = speakSwitchCk.Checked
 			c.Audio.SpeakNames = speakNamesCk.Checked
 			c.Audio.NaturalizeNames = naturalizeNamesCk.Checked
@@ -1068,6 +1164,28 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 					}
 					if mw.nowSpeakingLbl != nil {
 						mw.nowSpeakingLbl.SetText(fmt.Sprintf("Loaded %d voice pack(s) ready!", len(selectedModels)))
+					}
+				})
+			}()
+		} else if blendsChanged {
+			go func() {
+				if mw.nowSpeakingLbl != nil {
+					fyne.Do(func() {
+						mw.nowSpeakingLbl.SetText("Updating pre-compiled blended voices...")
+					})
+				}
+				err := mw.Session.SyncAutoBlends()
+				fyne.Do(func() {
+					if mw.nowSpeakingLbl == nil {
+						return
+					}
+					switch {
+					case err != nil:
+						mw.nowSpeakingLbl.SetText("Blended voice update failed: " + err.Error())
+					case newAutoBlendCount == 0 || !hashVoicesCk.Checked:
+						mw.nowSpeakingLbl.SetText("Pre-compiled blended voices disabled.")
+					default:
+						mw.nowSpeakingLbl.SetText("Pre-compiled blended voice pool ready!")
 					}
 				})
 			}()
@@ -1411,7 +1529,7 @@ func showPermittedVoicesDialog(
 
 	searchEntry := widget.NewEntry()
 	searchEntry.SetPlaceHolder("Filter voices by name or language...")
-	genderSel := widget.NewSelect([]string{"All Genders", "Feminine", "Masculine"}, nil)
+	genderSel := widget.NewSelect([]string{"All Genders", "Feminine", "Masculine", "Neutral"}, nil)
 	genderSel.SetSelected("All Genders")
 
 	applyFilters := func() {
@@ -1500,5 +1618,191 @@ func showPermittedVoicesDialog(
 		}
 	}, w)
 	dlg.Resize(fyne.NewSize(660, 530))
+	dlg.Show()
+}
+
+func showAutoBlendsDialog(
+	w fyne.Window,
+	enabledModels []string,
+	disabledVoices []string,
+	count int,
+	onPreview func(voiceID string),
+) {
+	if w == nil {
+		return
+	}
+	blends := tts.GenerateAutoBlends(enabledModels, disabledVoices, count)
+	actualCount, ramMB, diskMB := tts.EstimateAutoBlendFootprint(enabledModels, disabledVoices, count)
+
+	type blendItem struct {
+		gender     string
+		searchText string
+		row        fyne.CanvasObject
+	}
+	type packGroup struct {
+		hdr   fyne.CanvasObject
+		sep   fyne.CanvasObject
+		items []*blendItem
+	}
+
+	var femCount, mascCount, neutCount int
+	var kokoroBlends, supertonicBlends []int
+	for idx, b := range blends {
+		switch strings.ToLower(strings.TrimSpace(b.Gender)) {
+		case "m":
+			mascCount++
+		case "n":
+			neutCount++
+		default:
+			femCount++
+		}
+		switch tts.CanonicalBlendFamily(b.Family) {
+		case tts.ModelSupertonic:
+			supertonicBlends = append(supertonicBlends, idx)
+		default:
+			kokoroBlends = append(kokoroBlends, idx)
+		}
+	}
+
+	summaryText := "No pre-compiled blended voices active."
+	if actualCount > 0 {
+		if neutCount > 0 {
+			summaryText = fmt.Sprintf(
+				"%d Pre-Compiled Blended Voices (%d Feminine, %d Masculine, %d Neutral) · ~%.1f MB RAM, ~%.1f MB disk",
+				actualCount, femCount, mascCount, neutCount, ramMB, diskMB,
+			)
+		} else {
+			summaryText = fmt.Sprintf(
+				"%d Pre-Compiled Blended Voices (%d Feminine, %d Masculine) · ~%.1f MB RAM, ~%.1f MB disk",
+				actualCount, femCount, mascCount, ramMB, diskMB,
+			)
+		}
+	}
+	summaryLbl := widget.NewLabelWithStyle(summaryText, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+
+	listBox := container.NewVBox()
+	var groups []*packGroup
+	hasUncompiled := false
+
+	addGroup := func(shortName string, indices []int) {
+		if len(indices) == 0 {
+			return
+		}
+		hdr := widget.NewLabelWithStyle(shortName, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+		listBox.Add(hdr)
+		grp := &packGroup{hdr: hdr}
+
+		for _, idx := range indices {
+			b := blends[idx]
+			vid := b.ID
+			genderTag := "Feminine"
+			pillBg := color.NRGBA{R: 0x3B, G: 0x28, B: 0x66, A: 0xFF}
+			pillFg := color.NRGBA{R: 0xE9, G: 0xD5, B: 0xFF, A: 0xFF}
+			switch {
+			case strings.EqualFold(b.Gender, "m") || chat.ClassifyVoiceGender(vid) == chat.GenderMasculine:
+				genderTag = "Masculine"
+				pillBg = color.NRGBA{R: 0x1E, G: 0x3A, B: 0x5F, A: 0xFF}
+				pillFg = color.NRGBA{R: 0xBF, G: 0xDB, B: 0xFE, A: 0xFF}
+			case strings.EqualFold(b.Gender, "n") || chat.ClassifyVoiceGender(vid) == chat.GenderNeutral:
+				genderTag = "Neutral"
+				pillBg = color.NRGBA{R: 0x33, G: 0x41, B: 0x55, A: 0xFF}
+				pillFg = color.NRGBA{R: 0xCB, G: 0xD5, B: 0xE1, A: 0xFF}
+			}
+
+			weightBPct := int(math.Round(float64(b.WeightB) * 100))
+			weightAPct := 100 - weightBPct
+			title := strings.TrimPrefix(b.Name, "Auto Blend — ")
+			rowLbl := widget.NewLabel(fmt.Sprintf("%s  (%d%% / %d%%)  [%s]", title, weightAPct, weightBPct, vid))
+			rowLbl.Truncation = fyne.TextTruncateEllipsis
+
+			genderPill := newPillBadge(genderTag, pillBg, pillFg)
+			prevBtn := widget.NewButtonWithIcon("Preview", theme.MediaPlayIcon(), func() {
+				if onPreview != nil {
+					onPreview(vid)
+				}
+			})
+			prevBtn.Importance = widget.LowImportance
+			if _, compiled := tts.AutoVoiceBlendByID(vid); !compiled {
+				prevBtn.Disable()
+				hasUncompiled = true
+			}
+
+			rightControls := container.NewHBox(container.NewCenter(genderPill), prevBtn)
+			row := container.NewBorder(nil, nil, nil, rightControls, rowLbl)
+			listBox.Add(row)
+
+			grp.items = append(grp.items, &blendItem{
+				gender:     genderTag,
+				searchText: strings.ToLower(fmt.Sprintf("%s %s %s %s %s", title, b.VoiceA, b.VoiceB, vid, shortName)),
+				row:        row,
+			})
+		}
+
+		sep := widget.NewSeparator()
+		listBox.Add(sep)
+		grp.sep = sep
+		groups = append(groups, grp)
+	}
+
+	addGroup("Kokoro-82M", kokoroBlends)
+	addGroup("Supertonic INT8", supertonicBlends)
+
+	if actualCount == 0 {
+		listBox.Add(newSubtleLabel("Move the Blended Pool slider above 0 to generate pre-compiled blended voices."))
+	}
+
+	searchEntry := widget.NewEntry()
+	searchEntry.SetPlaceHolder("Filter blends by voice name, model, or ID...")
+	genderSel := widget.NewSelect([]string{"All Genders", "Feminine", "Masculine", "Neutral"}, nil)
+	genderSel.SetSelected("All Genders")
+
+	applyFilters := func() {
+		q := strings.ToLower(strings.TrimSpace(searchEntry.Text))
+		g := genderSel.Selected
+		for _, grp := range groups {
+			anyVisible := false
+			for _, it := range grp.items {
+				matchQ := q == "" || strings.Contains(it.searchText, q)
+				matchG := g == "All Genders" || it.gender == g
+				if matchQ && matchG {
+					it.row.Show()
+					anyVisible = true
+				} else {
+					it.row.Hide()
+				}
+			}
+			if anyVisible {
+				grp.hdr.Show()
+				grp.sep.Show()
+			} else {
+				grp.hdr.Hide()
+				grp.sep.Hide()
+			}
+		}
+		listBox.Refresh()
+	}
+	searchEntry.OnChanged = func(_ string) { applyFilters() }
+	genderSel.OnChanged = func(_ string) { applyFilters() }
+
+	filterBar := container.NewBorder(nil, nil, nil, genderSel, searchEntry)
+	scroll := container.NewVScroll(insetPad(2, 14, 6, 2, listBox))
+	scroll.SetMinSize(fyne.NewSize(580, 328))
+
+	descText := "These deterministic same-gender blends expand the automatic chatter voice pool without cluttering manual voice pickers."
+	if hasUncompiled {
+		descText = "Save Changes to compile newly adjusted blends for audio preview."
+	}
+	desc := newSubtleLabel(descText)
+
+	content := container.NewBorder(
+		container.NewVBox(desc, summaryLbl, filterBar, widget.NewSeparator()),
+		widget.NewSeparator(),
+		nil,
+		nil,
+		scroll,
+	)
+
+	dlg := dialog.NewCustom("Pre-Compiled Blended Voices", "Close", content, w)
+	dlg.Resize(fyne.NewSize(680, 540))
 	dlg.Show()
 }

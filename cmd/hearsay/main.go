@@ -222,6 +222,12 @@ func run() error {
 					if threads <= 0 {
 						threads = 4
 					}
+					tts.SetAutoVoiceBlends(tts.EffectiveAutoBlends(
+						remaining,
+						cfg.Audio.DisabledChatterVoices,
+						cfg.Audio.HashChatterVoices,
+						cfg.Audio.AutoBlendCount,
+					))
 					if eng, engErr := tts.NewMultiEngine(modelDir, remaining, threads, cfg.Audio.UseGPU, tts.DefaultMaxClauseWords, 0); engErr == nil {
 						launchMainUI(eng)
 						return
@@ -282,6 +288,12 @@ func run() error {
 			if threads <= 0 {
 				threads = 4
 			}
+			tts.SetAutoVoiceBlends(tts.EffectiveAutoBlends(
+				enabledModels,
+				cfg.Audio.DisabledChatterVoices,
+				cfg.Audio.HashChatterVoices,
+				cfg.Audio.AutoBlendCount,
+			))
 			eng, engErr := tts.NewMultiEngine(modelDir, enabledModels, threads, cfg.Audio.UseGPU, tts.DefaultMaxClauseWords, 0)
 			if engErr != nil {
 				log.Printf("Error: failed to initialize TTS engine: %v", engErr)

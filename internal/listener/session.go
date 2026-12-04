@@ -141,6 +141,7 @@ type Session struct {
 	botConfig        *tcConfig.Config
 	translator       *translate.Service
 	pronouns         *chat.PronounCache
+	voiceTracker     *chat.ChatterVoiceTracker
 	crowd            *CrowdController
 	connectorFactory ConnectorFactory
 
@@ -195,6 +196,7 @@ func NewSession(cfg *config.Config, store config.Store) *Session {
 		botConfig:     botCfg,
 		translator:    transSvc,
 		pronouns:      pronounCache,
+		voiceTracker:  chat.NewChatterVoiceTracker(),
 		crowd:         NewCrowdController(),
 		slots:         make(map[string]*activeSlot),
 		speechCh:      make(chan speechItem, MaxSpeechQueue),
@@ -739,7 +741,7 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	if eng != nil {
 		availVoices = eng.Voices()
 	}
-	voiceID := SelectChatterVoiceWithPronouns(*ev, slotCfg, cfgSnap, availVoices, s.pronouns)
+	voiceID := SelectChatterVoiceWithTracker(*ev, slotCfg, cfgSnap, availVoices, s.pronouns, s.voiceTracker, false)
 
 	entryID := s.nextEntryID.Add(1)
 	displayName := chatterName(*ev)
@@ -856,6 +858,9 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 
 	select {
 	case s.speechCh <- item:
+		if cfgSnap.Audio.HashChatterVoices && s.voiceTracker != nil && !hasChatterVoiceOverride(*ev, cfgSnap) {
+			s.voiceTracker.Commit(slotCfg.Platform, handle, voiceID)
+		}
 	default:
 		// Queue full: mark skipped
 		s.updateLogStatus(entryID, StatusSkipped, "queue_overflow")
@@ -1327,6 +1332,12 @@ func (s *Session) ReloadEngine(modelDir string, onProgress func(modelName string
 	if threads <= 0 {
 		threads = 4
 	}
+	tts.SetAutoVoiceBlends(tts.EffectiveAutoBlends(
+		enabledModels,
+		cfg.Audio.DisabledChatterVoices,
+		cfg.Audio.HashChatterVoices,
+		cfg.Audio.AutoBlendCount,
+	))
 	newEng, err := tts.NewMultiEngine(modelDir, enabledModels, threads, cfg.Audio.UseGPU, tts.DefaultMaxClauseWords, 0)
 	if err != nil {
 		return err
@@ -1336,11 +1347,33 @@ func (s *Session) ReloadEngine(modelDir string, onProgress func(modelName string
 	oldEng := s.engine
 	s.engine = newEng
 	s.mu.Unlock()
+	if s.voiceTracker != nil {
+		s.voiceTracker.Reset()
+	}
 
 	if oldEng != nil {
 		_ = oldEng.Close()
 	}
 	return nil
+}
+
+// SyncAutoBlends updates the active auto-blend registry and reloads blend-capable MultiEngine packs if needed.
+func (s *Session) SyncAutoBlends() error {
+	cfg := s.ConfigSnapshot()
+	autoBlends := tts.EffectiveAutoBlends(
+		cfg.Audio.EffectiveEnabledModels(),
+		cfg.Audio.DisabledChatterVoices,
+		cfg.Audio.HashChatterVoices,
+		cfg.Audio.AutoBlendCount,
+	)
+	tts.SetAutoVoiceBlends(autoBlends)
+
+	eng := s.Engine()
+	me, ok := eng.(*tts.MultiEngine)
+	if !ok || me == nil {
+		return nil
+	}
+	return me.SyncAutoBlends(autoBlends)
 }
 
 // UpdateModelFamilies force-updates the specified TTS model families on disk and reloads the active MultiEngine.

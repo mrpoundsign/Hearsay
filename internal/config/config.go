@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	tcConfig "github.com/mrpoundsign/TownCrier/pkg/config"
 	"github.com/mrpoundsign/TownCrier/pkg/tts"
 )
 
@@ -49,11 +50,13 @@ type AudioConfig struct {
 	EnabledModels        []string `json:"enabled_models"`
 	UseGPU               bool     `json:"use_gpu"`
 	NumThreads           int      `json:"num_threads"`
-	HashChatterVoices     bool     `json:"hash_chatter_voices"`
-	SmartGenderVoices     bool     `json:"smart_gender_voices"`
-	UnknownGenderPolicy   string   `json:"unknown_gender_policy"`
-	DisabledChatterVoices []string `json:"disabled_chatter_voices,omitempty"`
-	SpeakChannelOnSwitch bool     `json:"speak_channel_on_switch"`
+	HashChatterVoices          bool     `json:"hash_chatter_voices"`
+	SmartGenderVoices          bool     `json:"smart_gender_voices"`
+	UnknownGenderPolicy        string   `json:"unknown_gender_policy"`
+	DisabledChatterVoices      []string `json:"disabled_chatter_voices,omitempty"`
+	AutoBlendCount             int      `json:"auto_blend_count,omitempty"`
+	AvoidReservedChatterVoices bool     `json:"avoid_reserved_chatter_voices,omitempty"`
+	SpeakChannelOnSwitch       bool     `json:"speak_channel_on_switch"`
 	SpeakNames           bool     `json:"speak_names"`
 	NaturalizeNames      bool     `json:"naturalize_names"`
 	CoalesceSeconds      int      `json:"coalesce_seconds"`
@@ -274,6 +277,7 @@ func (c *Config) Normalize() {
 		c.Audio.UnknownGenderPolicy = "balanced"
 		c.Audio.SmartGenderVoices = true
 	}
+	c.Audio.AutoBlendCount = tcConfig.NormalizeAutoBlendCount(c.Audio.AutoBlendCount)
 	if c.Audio.CoalesceSeconds < 0 {
 		c.Audio.CoalesceSeconds = 0
 	}

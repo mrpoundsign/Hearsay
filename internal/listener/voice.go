@@ -200,6 +200,41 @@ func ResolveChatterSpeed(ev chat.Event, cfg *config.Config) float64 {
 // SelectChatterVoiceWithPronouns resolves the TTS voice ID for a chatter using explicit overrides,
 // smart gender detection (pronoun cache + username analysis), and deterministic hashing without mutating ChatterVoices.
 func SelectChatterVoiceWithPronouns(ev chat.Event, slot config.StreamSlotConfig, cfg *config.Config, availableVoices []string, pronouns *chat.PronounCache) string {
+	return SelectChatterVoiceWithTracker(ev, slot, cfg, availableVoices, pronouns, nil, false)
+}
+
+func hasChatterVoiceOverride(ev chat.Event, cfg *config.Config) bool {
+	if cfg == nil || len(cfg.Identity.ChatterVoices) == 0 {
+		return false
+	}
+	userKey := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ev.UserName), "@"))
+	if userKey == "" {
+		userKey = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ev.DisplayName), "@"))
+	}
+	if userKey == "" {
+		return false
+	}
+	platLower := strings.ToLower(strings.TrimSpace(ev.Platform))
+	if v, ok := cfg.Identity.ChatterVoices[platLower+":"+userKey]; ok && strings.TrimSpace(v) != "" {
+		return true
+	}
+	if v, ok := cfg.Identity.ChatterVoices[userKey]; ok && strings.TrimSpace(v) != "" {
+		return true
+	}
+	return false
+}
+
+// SelectChatterVoiceWithTracker resolves the TTS voice ID for a chatter using explicit overrides,
+// smart gender detection, deterministic hashing, and optional session-aware collision avoidance.
+func SelectChatterVoiceWithTracker(
+	ev chat.Event,
+	slot config.StreamSlotConfig,
+	cfg *config.Config,
+	availableVoices []string,
+	pronouns *chat.PronounCache,
+	tracker *chat.ChatterVoiceTracker,
+	commit bool,
+) string {
 	userKey := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ev.UserName), "@"))
 	if userKey == "" {
 		userKey = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ev.DisplayName), "@"))
@@ -226,16 +261,38 @@ func SelectChatterVoiceWithPronouns(ev chat.Event, slot config.StreamSlotConfig,
 	if cfg != nil && cfg.Audio.HashChatterVoices && userKey != "" {
 		pool := slot.VoicePool
 		if len(pool) == 0 {
-			pool = availableVoices
-		}
-		if len(pool) == 0 {
-			pool = tts.VoiceIDsForModels(cfg.Audio.EffectiveEnabledModels())
-		}
-		if len(pool) == 0 {
-			pool = DefaultSupertonicVoicePool
+			pool = make([]string, 0, len(availableVoices)+cfg.Audio.AutoBlendCount)
+			pool = append(pool, availableVoices...)
+			if len(pool) == 0 {
+				pool = append(pool, tts.VoiceIDsForModels(cfg.Audio.EffectiveEnabledModels())...)
+			}
+			if len(pool) == 0 {
+				pool = append(pool, DefaultSupertonicVoicePool...)
+			}
+			if cfg.Audio.AutoBlendCount > 0 {
+				pool = append(pool, tts.AutoVoiceIDsForModels(cfg.Audio.EffectiveEnabledModels())...)
+			}
 		}
 		if len(slot.VoicePool) == 0 && len(cfg.Audio.DisabledChatterVoices) > 0 {
 			pool = chat.FilterPermittedVoices(pool, cfg.Audio.DisabledChatterVoices)
+		}
+		var reserved []string
+		if cfg.Audio.AvoidReservedChatterVoices {
+			reserved = collectReservedHearsayVoices(cfg, fallbackVoice)
+		}
+		if tracker != nil {
+			return tracker.Select(chat.ChatterVoiceSelectOptions{
+				Platform:        platLower,
+				UserName:        userKey,
+				DisplayName:     ev.DisplayName,
+				AvailableVoices: pool,
+				DefaultVoice:    fallbackVoice,
+				SmartGender:     cfg.Audio.SmartGenderVoices,
+				UnknownPolicy:   cfg.Audio.UnknownGenderPolicy,
+				Pronouns:        pronouns,
+				ReservedVoices:  reserved,
+				Commit:          commit,
+			})
 		}
 		return chat.SelectSmartChatterVoice(
 			platLower,
@@ -250,6 +307,25 @@ func SelectChatterVoiceWithPronouns(ev chat.Event, slot config.StreamSlotConfig,
 	}
 
 	return fallbackVoice
+}
+
+func collectReservedHearsayVoices(cfg *config.Config, fallbackVoice string) []string {
+	var reserved []string
+	if v := strings.TrimSpace(fallbackVoice); v != "" {
+		reserved = append(reserved, v)
+	}
+	if cfg == nil {
+		return reserved
+	}
+	if v := strings.TrimSpace(cfg.Audio.DefaultVoice); v != "" {
+		reserved = append(reserved, v)
+	}
+	for _, v := range cfg.Identity.ChatterVoices {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			reserved = append(reserved, trimmed)
+		}
+	}
+	return reserved
 }
 
 // FormatSpokenText constructs the final text sent to the TTS engine, including the smart

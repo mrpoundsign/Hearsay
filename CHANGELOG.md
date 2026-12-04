@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- **Session-Aware Chatter Voice Collision Avoidance & Pre-Compiled Auto-Blend Pool (`internal/config`, `internal/listener`, `internal/ui`)**:
+  - Wired `chat.ChatterVoiceTracker` into Hearsay's listener `Session` so active chatters avoid colliding on the same voice during a session while keeping their deterministic FNV-1a hash as their preferred home slot.
+  - Added an opt-in **Avoid default & override voices for newcomers** toggle (`AudioConfig.AvoidReservedChatterVoices`), a **Prefer Neutral / Blended Voices** unknown-gender option, and a **Blended Pool** slider (`0–100`, step `10`, default `0`; `AudioConfig.AutoBlendCount`) with live RAM/disk estimates and a **View Blends...** preview modal in **Settings & Voices** generating a 3-way Feminine / Masculine / Neutral (`50/50 M×F`) pool.
 - **Rotating `.zip` Application Logging (`internal/logging`, `cmd/hearsay`)**:
   - Switched `hearsay.log` to the shared rotating `.zip` logger (`TownCrier/pkg/logging`) with 10 MB rollover, 5 retained `.zip` backups, and 30-day age pruning.
   - Added `-log-cwd` / `--log-cwd` CLI flag for tests/debugging to opt into mirroring rotating logs to `hearsay.log` in the current working directory.

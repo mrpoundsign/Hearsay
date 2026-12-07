@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+---
+
+## v0.2.0 — 2026-12-07
+
 ### Added
 - **Session-Aware Chatter Voice Collision Avoidance & Pre-Compiled Auto-Blend Pool (`internal/config`, `internal/listener`, `internal/ui`)**:
   - Wired `chat.ChatterVoiceTracker` into Hearsay's listener `Session` so active chatters avoid colliding on the same voice during a session while keeping their deterministic FNV-1a hash as their preferred home slot.
@@ -11,6 +15,8 @@
   - Added `-log-cwd` / `--log-cwd` CLI flag for tests/debugging to opt into mirroring rotating logs to `hearsay.log` in the current working directory.
 
 ### Changed
+- **Shared Core (`TownCrier`) & Installer (`appinstaller v0.2.1`)**:
+  - Upgraded the shared `TownCrier` core dependency (`pkg/platform`, `pkg/audio`, `pkg/chat`, `pkg/logging`) to pull in the YouTube live-status worker initialization race fix alongside shared platform, audio, and logging updates, and updated `appinstaller` to `v0.2.1` for Windows foreground window activation.
 - **Logging Storage (`internal/logging`)**:
   - Removed the default duplicate `./hearsay.log` mirror in the current working directory; logs now persist exclusively in `%APPDATA%\com.github.mrpoundsign.hearsay\logs\` (unless `-log` or `-log-cwd` is passed) alongside `stderr`.
 

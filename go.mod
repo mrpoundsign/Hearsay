@@ -5,8 +5,8 @@ go 1.27.1
 require (
 	fyne.io/fyne/v2 v2.8.3
 	github.com/gempir/go-twitch-irc/v4 v4.4.1
-	github.com/mrpoundsign/TownCrier v0.4.1
-	github.com/mrpoundsign/appinstaller v0.2.0
+	github.com/mrpoundsign/TownCrier v0.4.1-0.20261207135720-7f67900d3da8
+	github.com/mrpoundsign/appinstaller v0.2.1
 )
 
 require (

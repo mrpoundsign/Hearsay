@@ -2,7 +2,7 @@ name: Nightly Build
 
 on:
   schedule:
-    - cron: '15 8 * * *'
+    - cron: '15 23 * * *' # 3:15 PM PST / 4:15 PM PDT (ready before 5 PM Pacific year-round)
   workflow_dispatch:
     inputs:
       force:

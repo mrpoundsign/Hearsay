@@ -11,7 +11,6 @@ on:
       - 'go.sum'
       - '.golangci.yml'
       - '.github/workflows/ci.yml'
-      - '.github/workflows/release.yml'
       - 'build.sh'
   pull_request:
     branches:
@@ -23,7 +22,6 @@ on:
       - 'go.sum'
       - '.golangci.yml'
       - '.github/workflows/ci.yml'
-      - '.github/workflows/release.yml'
       - 'build.sh'
   workflow_dispatch:
 

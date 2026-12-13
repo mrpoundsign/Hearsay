@@ -942,10 +942,10 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 	cfg.Audio.StripEmotePrefixes = true
 	cfg.Translation.Enabled = true
 	cfg.Translation.Provider = "libretranslate"
-	cfg.Translation.TargetLang = "en"
+	cfg.Translation.TargetLang = "ja"
 	cfg.Translation.MinConfidence = 0.01
 	cfg.Translation.EndpointURL = srv.URL
-	cfg.Translation.IgnorePhrases = []string{"mrpouMerci"}
+	cfg.Translation.IgnorePhrases = nil
 	_ = store.Save(cfg)
 
 	sess := NewSession(cfg, store)
@@ -958,8 +958,29 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 	})
 	_ = sess.AddSlot(config.StreamSlotConfig{Platform: "twitch", Channel: "mrpoundsign", Volume: 1.0})
 
-	// Unstripped emote token "mrpouMerci" matches IgnorePhrases; stripping it to "Merci" must NOT bypass ignore rule,
+	// 1. Control case (empty IgnorePhrases, TargetLang="ja"): "@viewer2 mrpouMerci" strips to "Merci" and translates.
+	ctrlMsg := "@viewer2 mrpouMerci"
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer0",
+		Text:     ctrlMsg,
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: strings.Index(ctrlMsg, "mrpouMerci"), End: strings.Index(ctrlMsg, "mrpouMerci") + len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+		},
+	})
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected 1 translation API hit in control case, got %d", hits)
+	}
+
+	// 2. IgnorePhrases=["mrpouMerci"]: stripping to "Merci" must NOT bypass ignore rule,
 	// even alongside an @mention stripped during translation probe cleanup.
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.IgnorePhrases = []string{"mrpouMerci"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
 	for _, rawMsg := range []string{"mrpouMerci", "@viewer2 mrpouMerci"} {
 		sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
 			Kind:     chat.EventKindMessage,
@@ -972,8 +993,27 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 			},
 		})
 	}
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected no additional translation API hits when unstripped emote matches IgnorePhrases, got %d total", hits)
+	}
 
-	if hits := apiHits.Load(); hits != 0 {
-		t.Fatalf("expected 0 translation API hits when unstripped emote matches IgnorePhrases, got %d", hits)
+	// 3. Unrelated IgnorePhrases must NOT cause raw language-detection thresholds to veto translation
+	// (e.g. "gracias https://example.com" -> sanitized "gracias link", raw probe "gracias").
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.TargetLang = "en"
+		c.Translation.MinConfidence = 0.65
+		c.Translation.IgnorePhrases = []string{"unrelated"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer2",
+		Text:     "gracias https://example.com",
+	})
+	if hits := apiHits.Load(); hits != 2 {
+		t.Fatalf("expected translation API hit for non-ignored URL message, got %d total", hits)
 	}
 }

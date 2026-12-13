@@ -717,12 +717,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 			IgnorePhrases: cfgSnap.Translation.IgnorePhrases,
 		}
 		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, detectOpts)
-		if shouldTrans && len(cfgSnap.Translation.IgnorePhrases) > 0 {
-			// Preserve saved IgnorePhrases rules that match unstripped emote tokens even after
-			// probe cleanup (e.g. removing @mentions or URLs) and emote prefix stripping.
-			if rawShouldTrans, _, _ := translate.ShouldTranslateWithOptions(ev.Text, nil, detectOpts); !rawShouldTrans {
-				shouldTrans = false
-			}
+		if shouldTrans && isRawTextIgnoredForTranslation(ev.Text, cfgSnap.Translation.IgnorePhrases) {
+			shouldTrans = false
 		}
 		if shouldTrans {
 			ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)
@@ -1488,4 +1484,34 @@ func (s *Session) Close() error {
 	}
 	<-s.workerStopped
 	return nil
+}
+
+// isRawTextIgnoredForTranslation checks whether the pre-sanitized message text is fully
+// excluded by IgnorePhrases after URL and @mention probe cleanup, without applying raw
+// language-detection thresholds.
+func isRawTextIgnoredForTranslation(raw string, ignorePhrases []string) bool {
+	if len(ignorePhrases) == 0 {
+		return false
+	}
+	tokens := strings.Fields(raw)
+	kept := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		lower := strings.ToLower(tok)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "www.") {
+			continue
+		}
+		if strings.HasPrefix(tok, "@") && len(tok) > 1 {
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	probe := strings.Join(kept, " ")
+	if probe == "" {
+		return false
+	}
+	matcher := translate.NewIgnoreMatcher(ignorePhrases)
+	if matcher.StripFromProbe(probe) == probe {
+		return false
+	}
+	return matcher.IsFullyIgnored(probe)
 }

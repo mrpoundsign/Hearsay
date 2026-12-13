@@ -1,0 +1,2 @@
+### Added
+- **Twitch Emote Prefix Stripping (`internal/config`, `internal/listener`, `internal/ui`)**: Added automatic stripping of Twitch channel emote prefixes (e.g., `mrpouEnhance` → `Enhance`, `mrpouBigBrain_HF` → `Big Brain`) when **Speak emote & emoji names** is enabled, preserving raw emote text and icons in the live log while adding a **Strip Twitch emote prefixes** sub-checkbox in **Settings → Speech Coalescence & Formatting**.

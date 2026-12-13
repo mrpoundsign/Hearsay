@@ -822,3 +822,221 @@ func TestSessionCollisionAvoidanceReservedAndAutoBlends(t *testing.T) {
 		t.Fatalf("expected colliding chatters in session to get distinct voices, both got %q", v1)
 	}
 }
+
+func TestSessionTwitchEmotePrefixStripping(t *testing.T) {
+	cfg := config.DefaultConfig()
+	if !cfg.Audio.StripEmotePrefixes {
+		t.Fatal("expected Audio.StripEmotePrefixes=true by default")
+	}
+	cfg.Audio.SpeakNames = true
+	cfg.Audio.SpeakEmotes = true
+	cfg.Audio.StripEmotePrefixes = true
+
+	store := config.NewMemoryStore()
+	_ = store.Save(cfg)
+	sess := NewSession(cfg, store)
+	t.Cleanup(func() { _ = sess.Close() })
+	sess.SetPlayer(&mockPlayer{})
+	sess.SetEngine(&mockTTSEngine{})
+	sess.SetConnectorFactory(func(platform string, onEvent func(*chat.Event), onStatus func(string, string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		Volume:   1.0,
+	})
+
+	// 1. Enabled -> strips prefix (IRC mode without OwnerID)
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-strip-on",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "alice",
+		DisplayName: "Alice",
+		Text:        "Nice mrpouEnhance!",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 5, End: 17, ID: "e1", Name: "mrpouEnhance"},
+		},
+	})
+
+	// 2. Disabled -> keeps full emote name
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Audio.StripEmotePrefixes = false
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-strip-off",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "bob",
+		DisplayName: "Bob",
+		Text:        "Nice mrpouEnhance!",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 5, End: 17, ID: "e1", Name: "mrpouEnhance"},
+		},
+	})
+
+	logs := sess.LogSnapshot()
+	if len(logs) != 2 {
+		t.Fatalf("expected 2 log entries, got %d", len(logs))
+	}
+	if want := "Alice: Nice Enhance!"; logs[0].SpokenText != want {
+		t.Errorf("strip enabled spoken = %q, want %q", logs[0].SpokenText, want)
+	}
+	if logs[0].Text != "Nice mrpouEnhance!" {
+		t.Errorf("expected raw event text preserved, got %q", logs[0].Text)
+	}
+	if want := "Bob: Nice mrpouEnhance!"; logs[1].SpokenText != want {
+		t.Errorf("strip disabled spoken = %q, want %q", logs[1].SpokenText, want)
+	}
+
+	// 3. Enabled + DeduplicateEmotes=true still deduplicates cheermotes
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Audio.StripEmotePrefixes = true
+		c.Audio.DeduplicateEmotes = true
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-cheer-dedupe",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "carol",
+		DisplayName: "Carol",
+		Text:        "Cheer100 Cheer100",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 0, End: 8, ID: "cheermote:cheer", Name: "Cheer100", Bits: 100},
+			{Start: 9, End: 17, ID: "cheermote:cheer", Name: "Cheer100", Bits: 100},
+		},
+	})
+	logsAfterCheer := sess.LogSnapshot()
+	if len(logsAfterCheer) != 3 {
+		t.Fatalf("expected 3 log entries, got %d", len(logsAfterCheer))
+	}
+	if want := "Carol: Cheer100"; logsAfterCheer[2].SpokenText != want {
+		t.Errorf("cheermote dedupe spoken = %q, want %q", logsAfterCheer[2].SpokenText, want)
+	}
+}
+
+func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *testing.T) {
+	var apiHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"translatedText": "thank you",
+		})
+	}))
+	defer srv.Close()
+
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	cfg.Audio.SpeakNames = false
+	cfg.Audio.SpeakEmotes = true
+	cfg.Audio.StripEmotePrefixes = true
+	cfg.Translation.Enabled = true
+	cfg.Translation.Provider = "libretranslate"
+	cfg.Translation.TargetLang = "ja"
+	cfg.Translation.MinConfidence = 0.01
+	cfg.Translation.EndpointURL = srv.URL
+	cfg.Translation.IgnorePhrases = nil
+	_ = store.Save(cfg)
+
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+	sess.translator.SetHTTPClient(srv.Client())
+	sess.SetPlayer(&mockPlayer{})
+	sess.SetEngine(&mockTTSEngine{})
+	sess.SetConnectorFactory(func(platform string, onEvent func(*chat.Event), onStatus func(string, string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{Platform: "twitch", Channel: "mrpoundsign", Volume: 1.0})
+
+	// 1. Control case (empty IgnorePhrases, TargetLang="ja"): "@viewer2 mrpouMerci" strips to "Merci" and translates.
+	ctrlMsg := "@viewer2 mrpouMerci"
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer0",
+		Text:     ctrlMsg,
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: strings.Index(ctrlMsg, "mrpouMerci"), End: strings.Index(ctrlMsg, "mrpouMerci") + len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+		},
+	})
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected 1 translation API hit in control case, got %d", hits)
+	}
+
+	// 2. IgnorePhrases=["mrpouMerci"]: stripping to "Merci" must NOT bypass ignore rule,
+	// even alongside an @mention stripped during translation probe cleanup.
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.IgnorePhrases = []string{"mrpouMerci"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	for _, rawMsg := range []string{"mrpouMerci", "@viewer2 mrpouMerci"} {
+		sess.translator.ClearCache()
+		sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+			Kind:     chat.EventKindMessage,
+			Platform: "twitch",
+			Channel:  "mrpoundsign",
+			UserName: "viewer1",
+			Text:     rawMsg,
+			EmoteSpans: []chat.EmoteSpan{
+				{Start: strings.Index(rawMsg, "mrpouMerci"), End: strings.Index(rawMsg, "mrpouMerci") + len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+			},
+		})
+	}
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected no additional translation API hits when unstripped emote matches IgnorePhrases, got %d total", hits)
+	}
+
+	// 2b. Saved pattern matching sanitized unstripped emote + "link" ("mrpouMerci link") preserves exclusion.
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.IgnorePhrases = []string{"mrpouMerci link"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.translator.ClearCache()
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer1b",
+		Text:     "mrpouMerci https://example.com",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 0, End: len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+		},
+	})
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected 0 additional API hits when sanitized unstripped text matches IgnorePhrases, got %d total", hits)
+	}
+
+	// 3. Unrelated IgnorePhrases must NOT cause raw language-detection thresholds to veto translation
+	// (e.g. "gracias https://example.com" -> sanitized "gracias link", raw probe "gracias").
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.TargetLang = "en"
+		c.Translation.MinConfidence = 0.65
+		c.Translation.IgnorePhrases = []string{"unrelated"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.translator.ClearCache()
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer2",
+		Text:     "gracias https://example.com",
+	})
+	if hits := apiHits.Load(); hits != 2 {
+		t.Fatalf("expected translation API hit for non-ignored URL message, got %d total", hits)
+	}
+}

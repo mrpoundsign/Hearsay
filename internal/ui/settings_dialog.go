@@ -714,11 +714,27 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 	coalesceSel := widget.NewSelect(coalesceOptions, nil)
 	coalesceSel.SetSelected(coalesceSecToLabel(cfg.Audio.CoalesceSeconds))
 
-	speakEmotesCk := widget.NewCheck("Speak emote & emoji names", nil)
-	speakEmotesCk.SetChecked(cfg.Audio.SpeakEmotes)
-
 	dedupeEmotesCk := widget.NewCheck("Deduplicate repeated emotes", nil)
 	dedupeEmotesCk.SetChecked(cfg.Audio.DeduplicateEmotes)
+
+	stripEmotePrefixesCk := widget.NewCheck("Strip Twitch emote prefixes", nil)
+	stripEmotePrefixesCk.SetChecked(cfg.Audio.StripEmotePrefixes)
+
+	syncEmoteSubChecks := func(speakOn bool) {
+		if speakOn {
+			dedupeEmotesCk.Enable()
+			stripEmotePrefixesCk.Enable()
+		} else {
+			dedupeEmotesCk.Disable()
+			stripEmotePrefixesCk.Disable()
+		}
+	}
+	syncEmoteSubChecks(cfg.Audio.SpeakEmotes)
+
+	speakEmotesCk := widget.NewCheck("Speak emote & emoji names", func(checked bool) {
+		syncEmoteSubChecks(checked)
+	})
+	speakEmotesCk.SetChecked(cfg.Audio.SpeakEmotes)
 
 	dupWordsSel := widget.NewSelect(duplicateWordsOptions, nil)
 	dupWordsSel.SetSelected(dupWordsToLabel(cfg.Audio.MaxDuplicateWords))
@@ -927,11 +943,12 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 		widget.NewLabelWithStyle("Speech Coalescence & Formatting", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		container.NewGridWithColumns(2,
 			speakNamesCk, naturalizeNamesCk,
-			speakSwitchCk, speakEmotesCk,
-			dedupeEmotesCk, stripZalgoCk,
-			stripASCIIArtCk, earconsCk,
+			speakSwitchCk, earconsCk,
+			stripZalgoCk, stripASCIIArtCk,
 			showChannelIconsCk,
 		),
+		speakEmotesCk,
+		insetPad(0, 0, 0, 22, container.NewGridWithColumns(2, dedupeEmotesCk, stripEmotePrefixesCk)),
 		newWeightedTwoCol(0.50, 14,
 			container.NewBorder(nil, nil, widget.NewLabel("Coalesce Window:"), nil, coalesceSel),
 			container.NewBorder(nil, nil, widget.NewLabel("Max Repeat Words:"), nil, dupWordsSel),
@@ -1097,6 +1114,7 @@ func (mw *MainWindow) showSettingsDialogOnTab(tabIndex int) *container.AppTabs {
 			c.Audio.CoalesceSeconds = labelToCoalesceSec(coalesceSel.Selected)
 			c.Audio.SpeakEmotes = speakEmotesCk.Checked
 			c.Audio.DeduplicateEmotes = dedupeEmotesCk.Checked
+			c.Audio.StripEmotePrefixes = stripEmotePrefixesCk.Checked
 			c.Audio.MaxDuplicateWords = labelToDupWords(dupWordsSel.Selected)
 			c.Audio.StripZalgo = stripZalgoCk.Checked
 			c.Audio.StripASCIIArt = stripASCIIArtCk.Checked

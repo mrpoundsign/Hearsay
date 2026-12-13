@@ -62,6 +62,7 @@ type AudioConfig struct {
 	CoalesceSeconds      int      `json:"coalesce_seconds"`
 	SpeakEmotes           bool     `json:"speak_emotes"`
 	DeduplicateEmotes     bool     `json:"deduplicate_emotes"`
+	StripEmotePrefixes    bool     `json:"strip_emote_prefixes"`
 	MaxDuplicateWords     int      `json:"max_duplicate_words"`
 	StripZalgo            bool     `json:"strip_zalgo"`
 	StripASCIIArt         bool     `json:"strip_ascii_art"`
@@ -206,6 +207,7 @@ func DefaultConfig() *Config {
 			CoalesceSeconds:      30,
 			SpeakEmotes:          false,
 			DeduplicateEmotes:    true,
+			StripEmotePrefixes:   true,
 			MaxDuplicateWords:    2,
 			StripZalgo:           true,
 			StripASCIIArt:        true,

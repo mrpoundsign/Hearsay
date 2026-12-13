@@ -698,22 +698,38 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	}
 
 	// 2. Clean & sanitize text
-	cleanedText := s.sanitizer.SanitizeWithOptions(ev.Text, chat.SanitizeOptions{
-		EmoteSpans:        ev.EmoteSpans,
-		SpeakEmotes:       cfgSnap.Audio.SpeakEmotes,
-		DeduplicateEmotes: cfgSnap.Audio.DeduplicateEmotes,
-		MaxDuplicateWords: cfgSnap.Audio.MaxDuplicateWords,
-		StripZalgo:        cfgSnap.Audio.StripZalgo,
-		StripASCIIArt:     cfgSnap.Audio.StripASCIIArt,
-	})
+	sanitizeOpts := chat.SanitizeOptions{
+		Platform:           ev.Platform,
+		EmoteSpans:         ev.EmoteSpans,
+		SpeakEmotes:        cfgSnap.Audio.SpeakEmotes,
+		DeduplicateEmotes:  cfgSnap.Audio.DeduplicateEmotes,
+		StripEmotePrefixes: cfgSnap.Audio.StripEmotePrefixes,
+		MaxDuplicateWords:  cfgSnap.Audio.MaxDuplicateWords,
+		StripZalgo:         cfgSnap.Audio.StripZalgo,
+		StripASCIIArt:      cfgSnap.Audio.StripASCIIArt,
+	}
+	cleanedText := s.sanitizer.SanitizeWithOptions(ev.Text, sanitizeOpts)
 
 	// 3. Optional Translation
 	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil {
-		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, translate.DetectOptions{
+		detectOpts := translate.DetectOptions{
 			TargetLang:    cfgSnap.Translation.TargetLang,
 			MinConfidence: cfgSnap.Translation.MinConfidence,
 			IgnorePhrases: cfgSnap.Translation.IgnorePhrases,
-		})
+		}
+		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, detectOpts)
+		if shouldTrans && len(cfgSnap.Translation.IgnorePhrases) > 0 {
+			ignored := isRawTextIgnoredForTranslation(ev.Text, cfgSnap.Translation.IgnorePhrases)
+			if !ignored && cfgSnap.Audio.SpeakEmotes && cfgSnap.Audio.StripEmotePrefixes {
+				unstrippedOpts := sanitizeOpts
+				unstrippedOpts.StripEmotePrefixes = false
+				unstrippedCleaned := s.sanitizer.SanitizeWithOptions(ev.Text, unstrippedOpts)
+				ignored = isRawTextIgnoredForTranslation(unstrippedCleaned, cfgSnap.Translation.IgnorePhrases)
+			}
+			if ignored {
+				shouldTrans = false
+			}
+		}
 		if shouldTrans {
 			ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)
 			res, err := s.translator.Translate(ctx, cleanedText, translate.Options{
@@ -1478,4 +1494,34 @@ func (s *Session) Close() error {
 	}
 	<-s.workerStopped
 	return nil
+}
+
+// isRawTextIgnoredForTranslation checks whether the pre-sanitized message text is fully
+// excluded by IgnorePhrases after URL and @mention probe cleanup, without applying raw
+// language-detection thresholds.
+func isRawTextIgnoredForTranslation(raw string, ignorePhrases []string) bool {
+	if len(ignorePhrases) == 0 {
+		return false
+	}
+	tokens := strings.Fields(raw)
+	kept := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		lower := strings.ToLower(tok)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "www.") {
+			continue
+		}
+		if strings.HasPrefix(tok, "@") && len(tok) > 1 {
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	probe := strings.Join(kept, " ")
+	if probe == "" {
+		return false
+	}
+	matcher := translate.NewIgnoreMatcher(ignorePhrases)
+	if matcher.StripFromProbe(probe) == probe {
+		return false
+	}
+	return matcher.IsFullyIgnored(probe)
 }

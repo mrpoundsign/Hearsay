@@ -894,4 +894,83 @@ func TestSessionTwitchEmotePrefixStripping(t *testing.T) {
 	if want := "Bob: Nice mrpouEnhance!"; logs[1].SpokenText != want {
 		t.Errorf("strip disabled spoken = %q, want %q", logs[1].SpokenText, want)
 	}
+
+	// 3. Enabled + DeduplicateEmotes=true still deduplicates cheermotes
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Audio.StripEmotePrefixes = true
+		c.Audio.DeduplicateEmotes = true
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-cheer-dedupe",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "carol",
+		DisplayName: "Carol",
+		Text:        "Cheer100 Cheer100",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 0, End: 8, ID: "cheermote:cheer", Name: "Cheer100", Bits: 100},
+			{Start: 9, End: 17, ID: "cheermote:cheer", Name: "Cheer100", Bits: 100},
+		},
+	})
+	logsAfterCheer := sess.LogSnapshot()
+	if len(logsAfterCheer) != 3 {
+		t.Fatalf("expected 3 log entries, got %d", len(logsAfterCheer))
+	}
+	if want := "Carol: Cheer100"; logsAfterCheer[2].SpokenText != want {
+		t.Errorf("cheermote dedupe spoken = %q, want %q", logsAfterCheer[2].SpokenText, want)
+	}
+}
+
+func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *testing.T) {
+	var apiHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"translatedText": "thank you",
+		})
+	}))
+	defer srv.Close()
+
+	store := config.NewMemoryStore()
+	cfg, _ := store.Load()
+	cfg.Audio.SpeakNames = false
+	cfg.Audio.SpeakEmotes = true
+	cfg.Audio.StripEmotePrefixes = true
+	cfg.Translation.Enabled = true
+	cfg.Translation.Provider = "libretranslate"
+	cfg.Translation.TargetLang = "en"
+	cfg.Translation.MinConfidence = 0.01
+	cfg.Translation.EndpointURL = srv.URL
+	cfg.Translation.IgnorePhrases = []string{"mrpouMerci"}
+	_ = store.Save(cfg)
+
+	sess := NewSession(cfg, store)
+	defer func() { _ = sess.Close() }()
+	sess.translator.SetHTTPClient(srv.Client())
+	sess.SetPlayer(&mockPlayer{})
+	sess.SetEngine(&mockTTSEngine{})
+	sess.SetConnectorFactory(func(platform string, onEvent func(*chat.Event), onStatus func(string, string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{Platform: "twitch", Channel: "mrpoundsign", Volume: 1.0})
+
+	// Unstripped emote token "mrpouMerci" matches IgnorePhrases; stripping it to "Merci" must NOT bypass ignore rule.
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer1",
+		Text:     "mrpouMerci",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 0, End: 10, ID: "e1", Name: "mrpouMerci"},
+		},
+	})
+
+	if hits := apiHits.Load(); hits != 0 {
+		t.Fatalf("expected 0 translation API hits when unstripped emote matches IgnorePhrases, got %d", hits)
+	}
 }

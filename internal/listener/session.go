@@ -710,7 +710,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	})
 
 	// 3. Optional Translation
-	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil {
+	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil &&
+		!translate.NewIgnoreMatcher(cfgSnap.Translation.IgnorePhrases).IsFullyIgnored(ev.Text) {
 		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, translate.DetectOptions{
 			TargetLang:    cfgSnap.Translation.TargetLang,
 			MinConfidence: cfgSnap.Translation.MinConfidence,

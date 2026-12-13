@@ -958,17 +958,20 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 	})
 	_ = sess.AddSlot(config.StreamSlotConfig{Platform: "twitch", Channel: "mrpoundsign", Volume: 1.0})
 
-	// Unstripped emote token "mrpouMerci" matches IgnorePhrases; stripping it to "Merci" must NOT bypass ignore rule.
-	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
-		Kind:     chat.EventKindMessage,
-		Platform: "twitch",
-		Channel:  "mrpoundsign",
-		UserName: "viewer1",
-		Text:     "mrpouMerci",
-		EmoteSpans: []chat.EmoteSpan{
-			{Start: 0, End: 10, ID: "e1", Name: "mrpouMerci"},
-		},
-	})
+	// Unstripped emote token "mrpouMerci" matches IgnorePhrases; stripping it to "Merci" must NOT bypass ignore rule,
+	// even alongside an @mention stripped during translation probe cleanup.
+	for _, rawMsg := range []string{"mrpouMerci", "@viewer2 mrpouMerci"} {
+		sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+			Kind:     chat.EventKindMessage,
+			Platform: "twitch",
+			Channel:  "mrpoundsign",
+			UserName: "viewer1",
+			Text:     rawMsg,
+			EmoteSpans: []chat.EmoteSpan{
+				{Start: strings.Index(rawMsg, "mrpouMerci"), End: strings.Index(rawMsg, "mrpouMerci") + len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+			},
+		})
+	}
 
 	if hits := apiHits.Load(); hits != 0 {
 		t.Fatalf("expected 0 translation API hits when unstripped emote matches IgnorePhrases, got %d", hits)

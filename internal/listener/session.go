@@ -710,13 +710,20 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	})
 
 	// 3. Optional Translation
-	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil &&
-		!translate.NewIgnoreMatcher(cfgSnap.Translation.IgnorePhrases).IsFullyIgnored(ev.Text) {
-		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, translate.DetectOptions{
+	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil {
+		detectOpts := translate.DetectOptions{
 			TargetLang:    cfgSnap.Translation.TargetLang,
 			MinConfidence: cfgSnap.Translation.MinConfidence,
 			IgnorePhrases: cfgSnap.Translation.IgnorePhrases,
-		})
+		}
+		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, detectOpts)
+		if shouldTrans && len(cfgSnap.Translation.IgnorePhrases) > 0 {
+			// Preserve saved IgnorePhrases rules that match unstripped emote tokens even after
+			// probe cleanup (e.g. removing @mentions or URLs) and emote prefix stripping.
+			if rawShouldTrans, _, _ := translate.ShouldTranslateWithOptions(ev.Text, nil, detectOpts); !rawShouldTrans {
+				shouldTrans = false
+			}
+		}
 		if shouldTrans {
 			ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)
 			res, err := s.translator.Translate(ctx, cleanedText, translate.Options{

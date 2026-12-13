@@ -698,7 +698,7 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 	}
 
 	// 2. Clean & sanitize text
-	cleanedText := s.sanitizer.SanitizeWithOptions(ev.Text, chat.SanitizeOptions{
+	sanitizeOpts := chat.SanitizeOptions{
 		Platform:           ev.Platform,
 		EmoteSpans:         ev.EmoteSpans,
 		SpeakEmotes:        cfgSnap.Audio.SpeakEmotes,
@@ -707,7 +707,8 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 		MaxDuplicateWords:  cfgSnap.Audio.MaxDuplicateWords,
 		StripZalgo:         cfgSnap.Audio.StripZalgo,
 		StripASCIIArt:      cfgSnap.Audio.StripASCIIArt,
-	})
+	}
+	cleanedText := s.sanitizer.SanitizeWithOptions(ev.Text, sanitizeOpts)
 
 	// 3. Optional Translation
 	if cfgSnap.Translation.Enabled && strings.TrimSpace(cleanedText) != "" && s.translator != nil {
@@ -717,8 +718,17 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 			IgnorePhrases: cfgSnap.Translation.IgnorePhrases,
 		}
 		shouldTrans, detectedLang, _ := translate.ShouldTranslateWithOptions(cleanedText, nil, detectOpts)
-		if shouldTrans && isRawTextIgnoredForTranslation(ev.Text, cfgSnap.Translation.IgnorePhrases) {
-			shouldTrans = false
+		if shouldTrans && len(cfgSnap.Translation.IgnorePhrases) > 0 {
+			ignored := isRawTextIgnoredForTranslation(ev.Text, cfgSnap.Translation.IgnorePhrases)
+			if !ignored && cfgSnap.Audio.SpeakEmotes && cfgSnap.Audio.StripEmotePrefixes {
+				unstrippedOpts := sanitizeOpts
+				unstrippedOpts.StripEmotePrefixes = false
+				unstrippedCleaned := s.sanitizer.SanitizeWithOptions(ev.Text, unstrippedOpts)
+				ignored = isRawTextIgnoredForTranslation(unstrippedCleaned, cfgSnap.Translation.IgnorePhrases)
+			}
+			if ignored {
+				shouldTrans = false
+			}
 		}
 		if shouldTrans {
 			ctx, cancel := context.WithTimeout(context.Background(), translate.DefaultTimeout)

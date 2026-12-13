@@ -982,6 +982,7 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 		t.Fatalf("UpdateConfig failed: %v", err)
 	}
 	for _, rawMsg := range []string{"mrpouMerci", "@viewer2 mrpouMerci"} {
+		sess.translator.ClearCache()
 		sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
 			Kind:     chat.EventKindMessage,
 			Platform: "twitch",
@@ -997,6 +998,27 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 		t.Fatalf("expected no additional translation API hits when unstripped emote matches IgnorePhrases, got %d total", hits)
 	}
 
+	// 2b. Saved pattern matching sanitized unstripped emote + "link" ("mrpouMerci link") preserves exclusion.
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Translation.IgnorePhrases = []string{"mrpouMerci link"}
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	sess.translator.ClearCache()
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		Kind:     chat.EventKindMessage,
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		UserName: "viewer1b",
+		Text:     "mrpouMerci https://example.com",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 0, End: len("mrpouMerci"), ID: "e1", Name: "mrpouMerci"},
+		},
+	})
+	if hits := apiHits.Load(); hits != 1 {
+		t.Fatalf("expected 0 additional API hits when sanitized unstripped text matches IgnorePhrases, got %d total", hits)
+	}
+
 	// 3. Unrelated IgnorePhrases must NOT cause raw language-detection thresholds to veto translation
 	// (e.g. "gracias https://example.com" -> sanitized "gracias link", raw probe "gracias").
 	if err := sess.UpdateConfig(func(c *config.Config) {
@@ -1006,6 +1028,7 @@ func TestSessionTranslationIgnorePhrasesPreservedWithEmotePrefixStripping(t *tes
 	}); err != nil {
 		t.Fatalf("UpdateConfig failed: %v", err)
 	}
+	sess.translator.ClearCache()
 	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
 		Kind:     chat.EventKindMessage,
 		Platform: "twitch",

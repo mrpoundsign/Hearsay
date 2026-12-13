@@ -251,6 +251,7 @@ func seedDocShotConfig() *config.Config {
 	cfg.Audio.CoalesceSeconds = 30
 	cfg.Audio.SpeakEmotes = false
 	cfg.Audio.DeduplicateEmotes = true
+	cfg.Audio.StripEmotePrefixes = true
 	cfg.Audio.MaxDuplicateWords = 2
 	cfg.Audio.StripZalgo = true
 	cfg.Audio.StripASCIIArt = true

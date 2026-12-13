@@ -699,12 +699,14 @@ func (s *Session) HandleInboundEvent(slotID string, ev *chat.Event) {
 
 	// 2. Clean & sanitize text
 	cleanedText := s.sanitizer.SanitizeWithOptions(ev.Text, chat.SanitizeOptions{
-		EmoteSpans:        ev.EmoteSpans,
-		SpeakEmotes:       cfgSnap.Audio.SpeakEmotes,
-		DeduplicateEmotes: cfgSnap.Audio.DeduplicateEmotes,
-		MaxDuplicateWords: cfgSnap.Audio.MaxDuplicateWords,
-		StripZalgo:        cfgSnap.Audio.StripZalgo,
-		StripASCIIArt:     cfgSnap.Audio.StripASCIIArt,
+		Platform:           ev.Platform,
+		EmoteSpans:         ev.EmoteSpans,
+		SpeakEmotes:        cfgSnap.Audio.SpeakEmotes,
+		DeduplicateEmotes:  cfgSnap.Audio.DeduplicateEmotes,
+		StripEmotePrefixes: cfgSnap.Audio.StripEmotePrefixes,
+		MaxDuplicateWords:  cfgSnap.Audio.MaxDuplicateWords,
+		StripZalgo:         cfgSnap.Audio.StripZalgo,
+		StripASCIIArt:      cfgSnap.Audio.StripASCIIArt,
 	})
 
 	// 3. Optional Translation

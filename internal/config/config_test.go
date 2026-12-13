@@ -183,3 +183,27 @@ func TestTranslationIgnorePhrasesConfig(t *testing.T) {
 		t.Fatalf("reloaded IgnorePhrases = %#v, want %#v", reloaded.Translation.IgnorePhrases, want)
 	}
 }
+
+func TestStripEmotePrefixesConfig(t *testing.T) {
+	loc := TestLocations(t.TempDir())
+	store, err := NewFileStore(loc)
+	if err != nil {
+		t.Fatalf("NewFileStore failed: %v", err)
+	}
+	cfg := DefaultConfig()
+	if !cfg.Audio.StripEmotePrefixes {
+		t.Fatal("expected Audio.StripEmotePrefixes=true by default")
+	}
+
+	cfg.Audio.StripEmotePrefixes = false
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatalf("Reload failed: %v", err)
+	}
+	if reloaded.Audio.StripEmotePrefixes {
+		t.Fatal("expected Audio.StripEmotePrefixes=false after round-trip")
+	}
+}

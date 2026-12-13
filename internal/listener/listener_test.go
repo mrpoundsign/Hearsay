@@ -822,3 +822,76 @@ func TestSessionCollisionAvoidanceReservedAndAutoBlends(t *testing.T) {
 		t.Fatalf("expected colliding chatters in session to get distinct voices, both got %q", v1)
 	}
 }
+
+func TestSessionTwitchEmotePrefixStripping(t *testing.T) {
+	cfg := config.DefaultConfig()
+	if !cfg.Audio.StripEmotePrefixes {
+		t.Fatal("expected Audio.StripEmotePrefixes=true by default")
+	}
+	cfg.Audio.SpeakNames = true
+	cfg.Audio.SpeakEmotes = true
+	cfg.Audio.StripEmotePrefixes = true
+
+	store := config.NewMemoryStore()
+	_ = store.Save(cfg)
+	sess := NewSession(cfg, store)
+	t.Cleanup(func() { _ = sess.Close() })
+	sess.SetPlayer(&mockPlayer{})
+	sess.SetEngine(&mockTTSEngine{})
+	sess.SetConnectorFactory(func(platform string, onEvent func(*chat.Event), onStatus func(string, string)) (SlotConnector, error) {
+		return &mockConnector{onStatus: onStatus}, nil
+	})
+	_ = sess.AddSlot(config.StreamSlotConfig{
+		Platform: "twitch",
+		Channel:  "mrpoundsign",
+		Volume:   1.0,
+	})
+
+	// 1. Enabled -> strips prefix (IRC mode without OwnerID)
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-strip-on",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "alice",
+		DisplayName: "Alice",
+		Text:        "Nice mrpouEnhance!",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 5, End: 17, ID: "e1", Name: "mrpouEnhance"},
+		},
+	})
+
+	// 2. Disabled -> keeps full emote name
+	if err := sess.UpdateConfig(func(c *config.Config) {
+		c.Audio.StripEmotePrefixes = false
+	}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+
+	sess.HandleInboundEvent("twitch:mrpoundsign", &chat.Event{
+		ID:          "hs-strip-off",
+		Kind:        chat.EventKindMessage,
+		Platform:    "twitch",
+		Channel:     "mrpoundsign",
+		UserName:    "bob",
+		DisplayName: "Bob",
+		Text:        "Nice mrpouEnhance!",
+		EmoteSpans: []chat.EmoteSpan{
+			{Start: 5, End: 17, ID: "e1", Name: "mrpouEnhance"},
+		},
+	})
+
+	logs := sess.LogSnapshot()
+	if len(logs) != 2 {
+		t.Fatalf("expected 2 log entries, got %d", len(logs))
+	}
+	if want := "Alice: Nice Enhance!"; logs[0].SpokenText != want {
+		t.Errorf("strip enabled spoken = %q, want %q", logs[0].SpokenText, want)
+	}
+	if logs[0].Text != "Nice mrpouEnhance!" {
+		t.Errorf("expected raw event text preserved, got %q", logs[0].Text)
+	}
+	if want := "Bob: Nice mrpouEnhance!"; logs[1].SpokenText != want {
+		t.Errorf("strip disabled spoken = %q, want %q", logs[1].SpokenText, want)
+	}
+}
